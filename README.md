@@ -1,75 +1,98 @@
-# T8-FrameOfDestruction
+# T8-VoiceOfDestruction Pro
 
-GUI to study frame data while in game.
+A plug-in (`.asi`) for **Tekken 8 on PC**. It adds an overlay on top of the game (press **F1**): Steam voice chat, camera sharing, frame data, match history, tournament tools, movesets, graphics and frame-rate switches, and a research lab. It does not change your game files. Everything new is **OFF** until you switch it on.
 
-![example](img/example2.gif?raw=true)
+> Unofficial fan project. Not affiliated with or endorsed by Bandai Namco. Use it at your own risk.
 
-This software is intended for educational purposes only.
+---
 
-## Features
+## Download
 
-- Real-time frame advantage on hit and block, shown as color-coded floating text.
-- Hit-type rings and optional world-locked indicators that follow the camera.
-- Throw-break timelines showing break windows, input timing and results, including tackles and ground throws. Break buttons are revealed after the result.
-- Automatic learning and persistence of actionable frames between sessions.
-- Steam voice chat in matches, Fight Lounge and Player Match custom rooms, with support for multiple simultaneous speakers. Participants need compatible versions of the mod.
-- Voice participant list with Steam avatars, game and Steam names, connection ping, speaking levels, individual mute and volume controls. Click an avatar to open the Steam profile in the overlay.
-- Voice avatars with speaking and microphone-state indicators: above connected players in Fight Lounge, in a horizontal row in custom rooms, and at fighter HUD positions during your match. Spectators remain in the participant menu.
-- Microphone selection, gain adjustment, local microphone testing and a configurable mute hotkey with dedicated on/off notifications.
-- In-game customization with `F1`: colors, font size, animation, indicator placement and throw-card style.
+Go to the **[latest release](https://github.com/ali127889/T8-VoiceOfDestructionPro/releases/latest)**. These are the files in it:
 
-## Getting Started
+| File | What it is |
+|---|---|
+| `T8-FrameOfDestruction-<version>-restricted_online_use-build.zip` | **Recommended for online play.** Everything, with frame data that follows the online rule below. |
+| `T8-FrameOfDestruction-<version>-offline_frames_only-build.zip` | Frame data and the research lab work **offline only**. Everything else works online as normal. |
+| `T8-VoiceOfDestructionPro-<version>-no_frames-build.zip` | Voice chat, camera, tournament tools, movesets, graphics, engine switches. **No frame data at all.** |
+| `T8-Frame_and_VoiceOfDestructionPro-<version>-source.zip` | The full source code of that build, and the build script. |
+| `HOW-TO-INSTALL.txt` | Install steps and the credits. |
+| `SHA256SUMS.txt` | Check codes for the zips, so you can verify your download. |
 
-1. Download and install [Visual C++ v14 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe)
-2. Download latest [release](https://github.com/nullentrypoint/T8-FrameOfDestruction/releases)
-3. Extract the archive into `TEKKEN 8\Polaris\Binaries\Win64\`, next to `Polaris-Win64-Shipping.exe`.
-4. Run the game normally; the ASI plugin loads automatically. See the included `HOW-TO-INSTALL.txt` for instructions and the manual PDF for everything else.
+`<version>` is the release number, for example `v0.68_214`. The ending of each file name never changes.
 
-Press ```F1``` in game to open menu. 
+### Online play: download the restricted_online_use zip
 
-## Build release ZIP
+For example: **`T8-FrameOfDestruction-v0.68_214-restricted_online_use-build.zip`**
 
-Requires Windows PowerShell 5.1+, Visual Studio / Build Tools with MSVC v143 and the Windows 10 SDK.
-Run from the repository root (a developer shell is not required):
+This is the build to use if you play online. **Frame data only works in an online match when your opponent has frame data on too**: the original T8-FrameOfDestruction mod, or this mod with its frame data switched on. If your opponent has neither, the frame data stays off for you in that match, and a short message on the loading screen tells you. **Offline, frame data works fully, with no limits.** These rules are built into this zip and no setting, settings file or console command can switch them off. Voice chat, camera, tournament tools and the other chapters work online as normal. The research lab works offline only.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1
-```
+---
 
-Builds Release/x64 and puts the zips, the source zip, the documents and the licences into `artifacts/public/<name>` (3 packages) and `artifacts/private/<name>` (all 4, only when `BuildPrivate = $true` in your own `build-release.psd1`; the public source has it `$false`), named with the build tag (for example `T8-VoiceOfDestructionPro-v0.68_213`). The older line follows: `artifacts/T8-FrameOfDestruction-yyyy-MM-dd-HHmmss.zip`, plus the online-restricted, the mutual (frame data online only when the opponent uses it too; a second DLL built with `/DT8_FD_MUTUAL`) and the voice packages.
-Downloads the pinned x64 Ultimate ASI Loader automatically. To use a local loader or learned frame data:
+## Install
 
-```powershell
-.\build-release.ps1 -Dinput8Path C:\path\dinput8.dll -ActionableFramesPath C:\path\actionable_frames.json
-```
+1. Install the [Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) once.
+2. Close the game.
+3. Open the zip and copy **everything** in it into the folder that holds `Polaris-Win64-Shipping.exe`. For Steam this is usually
+   `C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8\Polaris\Binaries\Win64\`
+   Keep the folder structure. `dinput8.dll` and the `plugins` folder must end up next to `Polaris-Win64-Shipping.exe`.
+4. Start the game normally. The plug-in loads by itself.
+5. Press **F1** in the game to open the overlay. If F1 is used for something else, change the menu key in **VOICE, TEXT, CAMERA** (Voice tab, "Change menu key").
 
-The default frame-data file is `config/actionable_frames.json` (empty). Use `-OutputDirectory` to change the output folder.
+**Updating:** close the game and copy the new files over the old ones (overwrite). Your settings are kept in your settings folder, not in the zip, so they stay.
 
-Before the first build, create your local configuration (ignored by Git):
+**Manual:** every package comes with a PDF manual with every chapter explained. The docs panel at the top of RESEARCH LAB and of UPDATES & DIAGNOSTICS > Diagnostics opens it.
 
-```powershell
-Copy-Item .\build-release.example.psd1 .\build-release.psd1
-```
+If nothing appears in the game, check that the Visual C++ package is installed and that `dinput8.dll` sits next to the game `.exe`.
 
-Build settings are stored in `build-release.psd1`: output directory, input INI/JSON/readme paths,
-local loader path (empty means download), loader URL and SHA256. Relative paths in this file
-are resolved from its directory. Command-line parameters override the corresponding settings;
-relative command-line paths are resolved from the current working directory.
-Release/x64 and the archive layout remain fixed.
+---
 
-Set `GameDirectory` in the configuration to your TEKKEN 8 installation root (for example,
-`D:\SteamLibrary\steamapps\common\TEKKEN 8`) or directly to `Polaris\Binaries\Win64`.
-After creating the ZIP, the script installs its contents there, overwriting matching files,
-including `actionable_frames.json`. Close the game before building with installation enabled.
-An empty `GameDirectory` disables installation. You can also override it with `-GameDirectory`.
+## What it can do
 
-To use a separate configuration:
+Each item is a chapter in the list on the left of the overlay. Some chapters need the other players to have this mod too; the hover help in the overlay says which.
 
-```powershell
-.\build-release.ps1 -ConfigPath C:\path\build-release.psd1
-```
+- **Voice chat.** Steam voice chat in matches, the Fight Lounge and Player Match custom rooms, with several speakers at once. Volume and mute per player, microphone choice and gain, push-to-talk, noise reduction and filters, effects, and a participant list with Steam pictures and ping. Speaking and microphone indicators above players and at the fighter positions in a match.
+- **Text chat.** In-game text chat between players who have the mod.
+- **Camera sharing.** A small live camera picture between players who have the mod. The picture size, frame rate and upload limit can be changed.
+- **Frame data (TRAINING).** Frame advantage on hit and block as floating numbers, hit rings, the throw-break timeline, and big numbers in the middle of the screen. Not in the no_frames package. Online it follows the rule above.
+- **Matches and history.** Records your matches (who, when, result, notes), opponent labels, a searchable list you can export.
+- **Tournament tools.** Score and round tiles, point keys, and a sets log with your picture and the opponent's picture for each set.
+- **Movesets.** A moveset selector: pick a moveset for player 1 or player 2, presets, recording, and an optional small label that shows what each side is using. Playing movesets online is experimental and needs this mod on both sides.
+- **Graphics.** Look changes for the picture: effects, presets, screenshots.
+- **Windows.** Browser and other windows shown inside the overlay.
+- **FPS and engine.** Frame-rate unlock and limit, smooth motion, camera and field of view, quality and upscaler, lights, show flags, input delay and the matchmaking fix. Everything is off until you tick it, and "when the game starts" decides what comes back after a restart.
+- **Research lab.** Finds values in the game's memory step by step (a number on screen, an on/off state, a counter), with a watch list and a result file. For modders and researchers. It works offline only in the two restricted packages.
+- **Master save.** Save your whole setup under a name, switch setups in one click, import setups from friends.
+- **Updates and diagnostics.** An update check against this page, a check of every chapter after a game update, log switches (all off by default), and a diagnostics zip you can send when something is wrong.
 
-## Built With
+---
 
-* [Universal-Dear-ImGui-Hook](https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook) - An universal Dear ImGui Hook for Directx12, 11, 10, 9 and Vulkan.
-* [TekkenBot](https://github.com/dcep93/TekkenBot) - GUI to study frame data while in game.
+## Updates
+
+The UPDATES tab can ask this page for the newest release. It reads only the version number (`v0.68`), downloads nothing, and opens the release page in your browser. You download and install the new zip yourself, as described above. A new revision such as `_215` does not trigger the prompt; a new version such as `v0.69` does.
+
+---
+
+## Build it yourself
+
+You need Windows PowerShell 5.1 or newer and Visual Studio or Build Tools with MSVC v143 and the Windows 10/11 SDK.
+
+1. Unzip the source (or clone this repository) into a new folder, not inside the game folder.
+2. Double-click `Build.bat`. Every step and every error stays visible in the window.
+3. When it finishes, the `artifacts` folder opens. `artifacts\public\T8-VoiceOfDestructionPro-<version>` holds the three packages, the source zip, the documents and the licences.
+
+Optional: copy `build-release.example.psd1` to `build-release.psd1` and set `GameDirectory` to your TEKKEN 8 folder if the build should be installed into the game by itself. `HOW-TO-BUILD.txt` has the details and what to do if a step fails.
+
+---
+
+## Credits and licences
+
+- Built on **T8-FrameOfDestruction** by nullentrypoint (MIT): https://github.com/nullentrypoint/T8-FrameOfDestruction
+- Ultimate ASI Loader by ThirteenAG (MIT): https://github.com/ThirteenAG/Ultimate-ASI-Loader
+- Moveset engine: TKMovesets2 by Kiloutre, included with permission: https://github.com/Kiloutre/TKMovesets2
+- The moveset reading and live-swap method comes from the public Polaris TKData Mod Editor (UMIN, Ali, dawc17), used with permission.
+- The FPS and engine part is derived from the open-source "tekken-overlay-rebuild" (GPLv3) by parsaes80, itself a rebuild of TekkenOverlay by KulaGGin. Used with permission. The GPLv3 text applies to the files in `dll/Engine`.
+- Dear ImGui by Omar Cornut and contributors (MIT). Browser windows use Microsoft Edge WebView2.
+- Frame data idea and the first overlay: [TekkenBot](https://github.com/dcep93/TekkenBot); ImGui hook: [Universal-Dear-ImGui-Hook](https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook).
+
+The licence texts are in the `LICENSES` folder and in every zip. All credit to the authors.
