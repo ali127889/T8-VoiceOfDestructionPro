@@ -1,0 +1,53 @@
+HOW TO BUILD (source zip)
+=========================
+This file is only in the source zip. The same steps are also in HOW-TO-INSTALL.txt (BUILDING FROM SOURCE).
+
+WHAT YOU NEED
+  - Windows with PowerShell 5.1 or newer.
+  - Visual Studio or Build Tools with "MSVC v143" and the Windows 10/11 SDK. A developer shell is not needed.
+  - An internet connection for the first build (it downloads the ASI loader and the WebView2 package; the loader's SHA256 is checked).
+
+BUILD
+  1. Unzip the source into a NEW folder (not inside the game folder). Keep the folder structure.
+  2. First time only: copy build-release.example.psd1 to build-release.psd1 (the source zip already has one; if there is none, the example is used).
+     BuildPrivate = $true in it also makes the private folder with the full_unrestricted package; $false (the default in the example) makes only the public folder.
+     Set GameDirectory in it if you want the build installed into the game by itself (leave empty to only make the zips).
+  3. Double-click Build.bat. A PowerShell window shows every step and every error and stays open at the end.
+     (Or: powershell -ExecutionPolicy Bypass -File .\build-release.ps1)
+  4. When it finishes, the "artifacts" folder opens. Everything is in two folders, named with the build tag (kBuildTag in dll\ExtrasState.h, for example v0.68_213):
+       artifacts\public\T8-VoiceOfDestructionPro-<tag>\    the 3 packages for the public release + the source zip
+       artifacts\private\T8-VoiceOfDestructionPro-<tag>\   all 4 packages + the source zip (only when BuildPrivate = $true)
+     Each of those folders holds:
+       T8-VoiceOfDestructionPro-<tag>-build.zip                      voice only (no frame data)
+       T8-FrameOfDestruction-<tag>-offline_frames_only-build.zip     frame data and the lab offline only
+       T8-FrameOfDestruction-<tag>-restricted_online_use-build.zip   online, frame data only works when the opponent uses it too
+       T8-FrameOfDestruction-<tag>-full_unrestricted-build.zip       (private folder only)
+       T8-VoiceOfDestructionPro-<tag>-source.zip                     the source of this build (nothing private in it: no build log, no local paths)
+       HOW-TO-INSTALL.txt (also loose, next to the zips)
+       documents\ (HOW-TO-INSTALL.txt, UPDATE-LOG.txt, the manual PDFs), LICENSES\, RELEASE-NOTES.txt (for the release page), SHA256SUMS.txt
+     The restricted_online_use package is built from a SECOND compile of the DLL (with /DT8_FD_MUTUAL), so the build takes longer.
+     Older tags stay where they are: a new build never overwrites the folder of an older tag.
+  5. Copy the package you want into the game folder (see HOW-TO-INSTALL.txt).
+
+IF THE BUILD STOPS WITH AN ERROR
+  Copy the whole error text from the PowerShell window and send it with the build number (kBuildTag in dll\ExtrasState.h).
+  "Manual not found" means the PDFs in the docs folder are missing: run  python tools\make_manual.py  (needs Python with the "markdown",
+  "pypdf" and "reportlab" packages and wkhtmltopdf), or copy the four PDFs from a working zip into the docs folder.
+
+WHERE THINGS ARE
+  dll\                      the plug-in source (open dll\dll.vcxproj in Visual Studio to build only the DLL)
+  dll\Engine\               the FPS & ENGINE part
+  dll\guide\                the two "Claude start messages" (text); tools\gen_guide.py turns them AND packaging\HOW-TO-INSTALL.txt / UPDATE-LOG.txt into dll\GuideText.h (the mod writes them into its docs folder). Run it after editing any of those four files.
+  docs\manual\manual.md     the manual (one source for both PDFs); tools\make_manual.py makes the PDFs in docs\
+  packaging\                HOW-TO-INSTALL.txt and UPDATE-LOG.txt (packed into every zip)
+  bundled\MovesetEngine\    the moveset engine that goes into every zip
+  LICENSES\                 the MIT and GPLv3 licence texts (in every zip and in the source)
+  config\                   memory_address.ini and the launch options for the restricted packages
+  build-release.ps1         makes the four zips, the source zip and the public / private folders
+
+KEEPING THE DOCUMENTS UP TO DATE
+  Whenever a build changes something a user can see or use:
+    1. Update docs\manual\manual.md and run  python tools\make_manual.py
+    2. Add the build to packaging\UPDATE-LOG.txt (and the planned list there if needed)
+    3. Update HOW-TO-INSTALL.txt / this file if install or build steps changed
+    4. Raise kBuildTag in dll\ExtrasState.h

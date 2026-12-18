@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build" ToolsVersion="15.0">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>15.0</VCProjectVersion>
+    <ProjectGuid>{bee5d429-40dd-4d00-af08-1b4c88720f24}</ProjectGuid>
+    <RootNamespace>dll</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <TargetExt>.dll</TargetExt>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>Disabled</Optimization>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>Disabled</Optimization>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <AdditionalIncludeDirectories>$(ProjectDir)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>%(AdditionalDependencies)</AdditionalDependencies>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="console.cpp" />
+    <ClCompile Include="motbin\MotbinBridge.cpp" />
+    <ClCompile Include="motbin\MotbinData.cpp" />
+    <ClCompile Include="motbin\MotbinRuntime.cpp" />
+    <ClCompile Include="motbin\MotbinSerialize.cpp" />
+    <ClCompile Include="d3d12hook.cpp" />
+    <ClCompile Include="dllmain.cpp" />
+    <ClCompile Include="Engine\EngineCore.cpp" />
+    <ClCompile Include="Engine\core\Diagnostics.cpp" />
+    <ClCompile Include="Engine\core\FramePacer.cpp" />
+    <ClCompile Include="Engine\core\Log.cpp" />
+    <ClCompile Include="Engine\core\Memory.cpp" />
+    <ClCompile Include="Engine\core\Paths.cpp" />
+    <ClCompile Include="Engine\core\Yaml.cpp" />
+    <ClCompile Include="Engine\game\GameAddresses.cpp" />
+    <ClCompile Include="Engine\game\GameThread.cpp" />
+    <ClCompile Include="Engine\game\Gameplay.cpp" />
+    <ClCompile Include="Engine\game\ObjectScanner.cpp" />
+    <ClCompile Include="Engine\game\Unreal.cpp" />
+    <ClCompile Include="Engine\mods\EngineConsole.cpp" />
+    <ClCompile Include="Engine\EngineInfo.cpp" />
+    <ClCompile Include="Engine\mods\Dlss.cpp" />
+    <ClCompile Include="Engine\mods\FovChanger.cpp" />
+    <ClCompile Include="Engine\mods\FpsUnlocker.cpp" />
+    <ClCompile Include="Engine\mods\GraphicsSettings.cpp" />
+    <ClCompile Include="Engine\mods\HudHider.cpp" />
+    <ClCompile Include="Engine\mods\Interpolation.cpp" />
+    <ClCompile Include="Engine\mods\Lights.cpp" />
+    <ClCompile Include="Engine\mods\MatchmakingRecovery.cpp" />
+    <ClCompile Include="Engine\mods\NetworkLag.cpp" />
+    <ClCompile Include="Engine\mods\PerformanceTweaks.cpp" />
+    <ClCompile Include="Engine\mods\ShowFlags.cpp" />
+    <ClCompile Include="Engine\mods\Upscaling.cpp" />
+    <ClCompile Include="Engine\render\FsrUpscaler.cpp" />
+    <ClCompile Include="VoiceChat\SteamDiagnostics.cpp" />
+    <ClCompile Include="VoiceChat\SteamPeerTrace.cpp" />
+    <ClCompile Include="VoiceChat\SteamProfileTrace.cpp" />
+    <ClCompile Include="VoiceChat\PlayerIdentityReader.cpp" />
+    <ClCompile Include="VoiceChat\LoungeReader.cpp" />
+    <ClCompile Include="VoiceChat\SteamChannelProbe.cpp" />
+    <ClCompile Include="globals.cpp" />
+    <ClCompile Include="helper.cpp" />
+    <ClCompile Include="hooks.cpp" />
+    <ClCompile Include="imgui\imgui.cpp" />
+    <ClCompile Include="imgui\imgui_draw.cpp" />
+    <ClCompile Include="imgui\imgui_impl_dx12.cpp" />
+    <ClCompile Include="imgui\imgui_impl_win32.cpp" />
+    <ClCompile Include="imgui\imgui_tables.cpp" />
+    <ClCompile Include="imgui\imgui_widgets.cpp" />
+    <ClCompile Include="ini.cpp" />
+    <ClCompile Include="inputhooks.cpp" />
+    <ClCompile Include="menu.cpp" />
+    <ClCompile Include="mousehooks.cpp" />
+    <ClCompile Include="kv.cpp" />
+    <ClCompile Include="overlay.cpp" />
+    <ClCompile Include="msdf_text.cpp" />
+    <ClCompile Include="TekkenBot\MoveInfoEnums.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="helper.h" />
+    <ClInclude Include="AddressLists.h" />
+    <ClInclude Include="BuiltinLists.h" />
+    <ClInclude Include="VoiceChat\IdentityFinder.h" />
+    <ClInclude Include="VoiceChat\LiveAddr.h" />
+    <ClInclude Include="VoiceChat\LoungeReader.h" />
+    <ClInclude Include="VoiceChat\CustomLobbyReader.h" />
+    <ClInclude Include="VoiceChat\LoungeLayout.h" />
+    <ClInclude Include="VoiceChat\LoungeScene.h" />
+    <ClInclude Include="VoiceChat\LoungeVoice.h" />
+    <ClInclude Include="VoiceChat\LoungeVoiceProtocol.h" />
+    <ClInclude Include="VoiceChat\VoiceMixer.h" />
+    <ClInclude Include="VoiceChat\VoiceParticipantRows.h" />
+    <ClInclude Include="msdf_text.h" />
+    <ClInclude Include="GfxCore.h" />
+    <ClInclude Include="ProgWindows.h" />
+    <ClInclude Include="GfxFx.h" />
+    <ClInclude Include="GfxUI.h" />
+    <ClInclude Include="MovesetCore.h" />
+    <ClInclude Include="MovesetUI.h" />
+    <ClInclude Include="MatchesUI.h" />
+    <ClInclude Include="ResultBus.h" />
+    <ClInclude Include="TourneyUI.h" />
+    <ClInclude Include="DiagUI.h" />
+    <ClInclude Include="GuideUI.h" />
+    <ClInclude Include="GuideText.h" />
+    <ClInclude Include="DiagZip.h" />
+    <ClInclude Include="imgui\imconfig.h" />
+    <ClInclude Include="imgui\imgui.h" />
+    <ClInclude Include="imgui\imgui_impl_dx12.h" />
+    <ClInclude Include="imgui\imgui_impl_win32.h" />
+    <ClInclude Include="imgui\imgui_internal.h" />
+    <ClInclude Include="imgui\imstb_rectpack.h" />
+    <ClInclude Include="imgui\imstb_textedit.h" />
+    <ClInclude Include="imgui\imstb_truetype.h" />
+    <ClInclude Include="namespaces.h" />
+    <ClInclude Include="stdafx.h" />
+    <ClInclude Include="TekkenBot\ConfigParser.h" />
+    <ClInclude Include="TekkenBot\GameLog.h" />
+    <ClInclude Include="TekkenBot\ActionFrameStore.h" />
+    <ClInclude Include="TekkenBot\GameReader.h" />
+    <ClInclude Include="TekkenBot\GameSnapshot.h" />
+    <ClInclude Include="TekkenBot\ThrowTimeline.h" />
+    <ClInclude Include="TekkenBot\ThrowMetadata.h" />
+    <ClInclude Include="TekkenBot\SpatialPosition.h" />
+    <ClInclude Include="TekkenBot\MoveInfoEnums.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="imgui\.editorconfig" />
+    <None Include="imgui\.gitattributes" />
+    <None Include="imgui\.gitignore" />
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="imgui\LICENSE.txt" />
+  </ItemGroup>
+  <PropertyGroup Label="WebView2">
+    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
+  </PropertyGroup>
+  <Import Project="third_party\msdfgen\msdfgen.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <!-- Optional: browser windows (WINDOWS section). Install once with:  nuget install Microsoft.Web.WebView2 -OutputDirectory packages   (run inside the dll folder). Without the package everything still builds and the section explains this. -->
+    <Import Project="packages\Microsoft.Web.WebView2.*\build\native\Microsoft.Web.WebView2.targets" />
+  </ImportGroup>
+</Project>

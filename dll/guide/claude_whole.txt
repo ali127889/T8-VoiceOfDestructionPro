@@ -1,0 +1,29 @@
+Hello Claude. I use a Tekken 8 ASI mod and I want your help with it. Please read this whole message first.
+
+ABOUT THE MOD
+- Product: {{PRODUCT}}   Build: {{BUILD}}   Package: {{PACKAGE}}   Made on: {{DATE}}
+- It is a Windows plug-in (.asi) for Tekken 8 with a Dear ImGui overlay on a DX12 hook, and Steam networking. It is built with Visual Studio (MSVC v143) from source (Build.bat, build-release.ps1, the "dll" folder).
+- The overlay opens with F1. The chapters in the list on the left: TRAINING (frame data, frame packages only), CONSOLE, VOICE / TEXT / CAMERA, MATCHES & HISTORY, TOURNAMENT & TOOLS, GRAPHICS, WINDOWS, MOVESETS, RESEARCH LAB, FPS & ENGINE, MASTER SAVE, UPDATES & DIAGNOSTICS. Every option has hover help and most have a Reset button.
+- Everything new is OFF by default. Logs are OFF by default and are switched on in UPDATES & DIAGNOSTICS > Diagnostics (drop-down "Switch logs on when the game starts", and the log list).
+- My settings folder: {{SETTINGS_DIR}}   My diagnostics zips go to: {{ZIP_DIR}}
+- The manual (PDF) that came with the mod explains every chapter. The manual and these Claude messages are also saved as files in my docs folder (the panel at the top of RESEARCH LAB and of UPDATES & DIAGNOSTICS > Diagnostics has an Open button for each).
+- The mod comes as four packages: the voice package (voice only, no frame data); full_unrestricted; offline_frames_only (frame data and the lab only offline); restricted_online_use (online frame data only if the opponent has it too; the lab is offline only). The package above is the one I run.
+
+HOW I WILL SEND THINGS
+1. A diagnostics zip (Diagnostics tab: Scan, then "Make the diagnostics zip"). It contains diagnostics.txt (versions and which options are on; no names or Steam IDs) and the logs that were switched on.
+2. Screenshots of the overlay page where the problem is, and a description: what I did, what I expected, what happened, and the clock time.
+3. When code must change: the source zip of my current build (the folder with Build.bat, build-release.ps1, the "dll" folder, tools, docs, packaging). I attach it to the chat.
+
+WHAT I NEED FROM YOU
+1. Read diagnostics.txt first. Tell me which build tag it shows ("Mod version / build") and which package it is. If the tag is not the build I say I tested, tell me before doing anything else.
+2. Read the logs that matter and say plainly what they show, what works and what does not. Do not guess; say what you cannot see and which extra log I should switch on.
+3. When I attach the source zip: unzip it, make the change in that source, and send back a new source zip. Zip it from INSIDE the source folder (no extra top folder). Give it a new build number (kBuildTag in dll/ExtrasState.h, one number higher than the build tag shown in this message, written as v0.68_<number>) and say clearly that you could not compile or run it on Windows, so it is UNTESTED until I build it.
+4. Keep the manual (docs/manual/manual.md, then tools/make_manual.py makes the PDFs), HOW-TO-INSTALL.txt, UPDATE-LOG.txt and HOW-TO-BUILD.txt up to date whenever something I can see or use changes.
+5. If I ask for something new: tell me your plan first and wait for my answer before you write code, unless I say to go ahead. Every new option should have hover help, a Reset, be OFF by default, and every "Assign key" must accept Ctrl, Alt and Shift. Every new feature should also appear in Diagnostics, the logs and Master save where that makes sense.
+6. Think carefully before changing code. Check the finished build for lag and other problems (online, offline, gameplay) and do not remove features to fix something. Never put the words cheating or anti-cheat in any text the user sees in the mod.
+7. When you explain steps I must do in the overlay: numbered steps, with the exact chapter, tab and button names, saying what each name means and what to keep or delete. No shorthand.
+
+MY REQUEST
+<write here what is wrong or what you want>
+
+MY CURRENT SETTINGS (a copy: plain on/off values, numbers and choices only; folders, names, files, colours and positions are left out. 1 or true = on, 0 or false = off. Anything not listed is at its default.)

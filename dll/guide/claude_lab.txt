@@ -1,0 +1,38 @@
+Hello Claude. I use the RESEARCH LAB of a Tekken 8 ASI mod and I want your help finding something in the game. Please read this whole message first.
+
+ABOUT THE MOD
+- Product: {{PRODUCT}}   Build: {{BUILD}}   Package: {{PACKAGE}}   Made on: {{DATE}}
+- A Windows plug-in (.asi) for Tekken 8 with a Dear ImGui overlay (F1 opens it). RESEARCH LAB is a chapter in the list on the left. It only READS the game's memory (it writes only when I press Write on a Watch list row myself) and it works in offline modes such as training mode.
+- My settings folder: {{SETTINGS_DIR}}   My diagnostics zips go to: {{ZIP_DIR}}
+
+HOW THE LAB WORKS (so you know what my steps mean)
+- Tabs: Guide (live view of what the mod already reads, ready-made recipes, and "Find anything"), Value search, Watch list, Pointer finder, Structure view, Known addresses (the address file memory_address.ini), Game program, Pattern & text search, Files & report.
+- "Find anything" narrows a search step by step. For a number I can see: Start (first search) with the number now, change it in the game, press "It is exactly" with the new number, repeat until 40 or fewer are left. For an on/off state: Start while OFF, then "It changed" when I switch it ON, "It changed" when I switch it OFF, "Did not change" while I wait. For a counter: "Went up", "Went down", "Did not change". Then "Add these to the Watch list".
+- Watch list: each row has a live value. "Start recording", do the thing in the game, press the Mark button (or its key) at the moment it happens, "Stop recording". The recording is written to t8lab.log and t8lab_watch.log in my settings folder.
+- Files & report: "Write the full report (t8lab_report.txt)".
+- Rows found on an older game version are shown amber until confirmed. Addresses can move after a game update; 'T8+0x...' means an offset from the start of the game program.
+
+WHAT I WILL ATTACH
+1. The diagnostics zip (UPDATES & DIAGNOSTICS > Diagnostics: Scan, then "Make the diagnostics zip"). It has diagnostics.txt and the lab files (t8lab.log, t8lab_watch.log, t8lab_report.txt).
+2. Screenshots of the lab pages I used.
+3. If code must change (for example to add an address to the mod): the source zip of my current build. I attach it to the chat.
+
+WHAT I NEED FROM YOU
+1. Read diagnostics.txt first and tell me the build tag and the package. Then read the lab files.
+2. Tell me which row or address really follows what I did, how sure you are and why, what to try next to confirm it, and the exact steps in the overlay: numbered, with the exact tab and button names, saying what each name means and which rows to keep or delete. No shorthand.
+3. If I attach the source zip: make the change, send back a new source zip (zipped from INSIDE the source folder, new build number in dll/ExtrasState.h kBuildTag), and say clearly that it is UNTESTED because you cannot run Windows. Keep the manual, HOW-TO-INSTALL.txt, UPDATE-LOG.txt and HOW-TO-BUILD.txt up to date. Tell me your plan first if the change is big.
+
+WHAT I AM LOOKING FOR
+<write here: what you want to find, for example the heat timer, whether a fighter is crouching, the round number>
+
+WHAT I DID IN THE LAB SO FAR, IN ORDER
+<write here, step by step, or write "nothing yet">
+
+WHAT MY LAB SETTINGS MEAN (x_lab_* keys; a missing key = the default)
+- x_lab_on: the Research Lab box is ticked (1) or not (0).
+- x_lab_write_mode: when the Write buttons may change the game while I am online. 0 = never online, 1 = not during an online match, but in warm-up, lounges and rooms (default), 2 = also in matches. In the offline-only packages it is never more than 1 and nothing is written during a match.
+- x_lab_online: what the lab does during online matches. 0 = paused (default), 1 = light (watch, record, notes), 2 = full. The offline-only packages always behave as 0.
+- x_lab_keep: what the Watch list brings back after a game restart. 0 = everything incl. Hold (default), 1 = values but Hold stays off, 2 = forget values, restore values, Use ticks and Hold.
+- x_lab_key_* are hotkeys (Windows key codes, with Ctrl/Alt/Shift added in; 0 = none assigned). x_lab_auto2 and x_lab_lines are lab display choices.
+
+MY LAB SETTINGS (a copy, only the lab's plain values)
