@@ -421,3 +421,6 @@ opencode.json
 /build-release.psd1
 
 /build-log.txt
+
+# manual of the private full_unrestricted package
+/docs-private/

@@ -18,14 +18,22 @@ namespace globals {
         extern Backend activeBackend;
         extern bool enableDebugLog;
         extern const std::string appName;
+#ifdef T8_VOICE_ONLY
+        inline constexpr bool voiceOnly = true;   // the voice package (built with /DT8_VOICE_ONLY): no frame data at all. Compiled in: no setting, file or command can change it
+#else
         inline bool voiceOnly = false;
+#endif
+#ifdef T8_FD_OFFLINE
+        inline constexpr bool hideOnlineCombatHints = true;   // the "offline_frames_only" package (built with /DT8_FD_OFFLINE): frame data and the lab are held back in every online match. Compiled in: no setting, file or command can change it
+#else
         inline bool hideOnlineCombatHints = false;
+#endif
 #ifdef T8_FD_MUTUAL
         inline constexpr bool fdMutual = true;    // the "Mutual" package (built with /DT8_FD_MUTUAL): online, frame data only works when the opponent uses it too. Compiled in: no setting, file or command can change it
 #else
         inline constexpr bool fdMutual = false;
 #endif
-        // The packages that keep the Research Lab offline: "restricted_online_use" (compiled in) and "offline_frames_only" (its launch option). There the lab is paused in every online match and the online choice is not shown.
+        // The packages that keep the Research Lab offline: "restricted_online_use" and "offline_frames_only" (both compiled in). There the lab is paused in every online match and the online choice is not shown.
         inline bool LabLockedOnline() { return fdMutual || hideOnlineCombatHints; }
         inline int jitterStartDelayMs = 40;   // Original default (20 / 30 / 40 / 60 ms)
         inline int jitterStaleTimeoutMs = 200; // Original default (120 / 160 / 200 / 300 ms)

@@ -48,7 +48,7 @@ static const std::vector<LwLog>& LwList() {
             [] { return Ex.gfx.logEng; }, [](bool on) { Ex.gfx.logEng = on; }, [] { return GfxLogDir(Ex.gfx.logEngDir); }, &gfx::logEng},
         {17, "Console log", "UPDATES & DIAGNOSTICS", "Diagnostics tab > Logs and the game-close zip", 5, {"Diagnostics", nullptr, nullptr}, nullptr, 0, true, true, "t8console.log", "Our own copy of everything the CONSOLE shows (frame-data reader messages, address problems, commands). The original mod's files are not touched.",
             [] { return Ex.conLog; }, [](bool on) { Ex.conLog = on; }, [] { return SettingsDir().wstring(); }, &logCon},
-        {18, "Frame data log", "TRAINING", "TRAINING chapter > FRAME DATA LOG", 1, {nullptr, nullptr, nullptr}, "FRAME DATA LOG (our own file)", 0, true, true, "t8framedata.log", "One line for every frame data number that is shown and one when the opponent check decides. Our own file; the original mod's files are not touched.",
+        {18, "Frame data log", "TRAINING", "TRAINING chapter > FRAME DATA LOG", 1, {nullptr, nullptr, nullptr}, "FRAME DATA LOG", 0, true, true, "t8framedata.log", "One line for every frame data number that is shown and one when the opponent check decides. Our own file; the original mod's files are not touched.",
             [] { return Ex.fdn.log; }, [](bool on) { Ex.fdn.log = on; }, [] { return SettingsDir().wstring(); }, &logFd},
     };
     return v;

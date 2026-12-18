@@ -29,12 +29,12 @@ Everything new is OFF until you switch it on, unless its hover help says otherwi
 
 | Package (name in the zip) | Frame data online | Research Lab online |
 |---|---|---|
-| voice (T8-VoiceOfDestructionPro) | No frame data at all. Voice chat, text chat and the other chapters work online as normal. | Your choice (default: paused online) |
+| voice (T8-VoiceOfDestructionPro) | No frame data at all, fixed: built into this package, nothing can turn it on. Voice chat, text chat and the other chapters work online as normal. | Your choice (default: paused online) |
 <!--PKG_FULL-->| full_unrestricted | Yes. The tickbox "Only use frame data online when my opponent uses it too" is ON by default and you can turn it off. | Your choice (default: paused online) |<!--/PKG_FULL-->
-| offline_frames_only | Held back in online matches. Frame data and the other combat hints work offline only. Voice, text chat and the other chapters work online as normal. | Offline only, fixed |
+| offline_frames_only | Held back in every online match, whether or not the opponent has the mod. Frame data and the other combat hints work offline only. Fixed: built into this package, no menu setting, settings file, text file or console command can change it. Voice, text chat and the other chapters work online as normal. | Offline only, fixed |
 | restricted_online_use | Online, frame data only works when your opponent uses it too (the original mod or this mod). Offline it works fully, with no limits. Fixed, no setting can change it. | Offline only, fixed |
 
-Which package you have is shown in Diagnostics ("Mode" line) and in the messages the Claude buttons copy. The restricted packages are built differently on purpose: nothing in the menu, the settings file or the console can switch their rules off.
+Which package you have is shown in Diagnostics ("Mode" line) and in the messages the Claude buttons copy. The voice, offline_frames_only and restricted_online_use packages are built differently on purpose: each has its rule compiled in, and nothing in the menu, the settings file, a text file or the console can switch it off.
 
 ## This (Pro) build and the original mod
 
@@ -67,7 +67,7 @@ If nothing appears in the game: check that the Visual C++ package is installed, 
 
 **Hover help:** point at any option and wait a moment. The text says what it does, what the default is and whether it matters online.
 
-**Defaults and Reset:** new options start OFF or at a safe value. Most sections have a Reset button that puts only that section back to its default.
+**Defaults and Reset:** new options start OFF or at a safe value. Most sections have a Reset button that puts only that section back to its default. For everything at once, MASTER SAVE and UPDATES & DIAGNOSTICS > Diagnostics have "Reset settings to defaults (choose what)": tick the groups (hotkeys, logs, look, voice, camera, graphics, movesets, matches, tournament, Training / frame data and more), press the button, and "Undo last reset" brings your settings back.
 
 **Hotkeys (the "Assign" buttons)**
 

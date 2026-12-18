@@ -28,8 +28,8 @@ static std::filesystem::path DiagOutDir() { return SettingsDir() / "diagnostics"
 static std::filesystem::path DiagBackupDir() { return SettingsDir() / "backups"; }
 static std::string DiagLower(std::string s) { for (char& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c))); return s; }
 
-static std::vector<DiagFile> DiagCollect(bool all) {
-    FlushSettings();   // a settings change from the last moment is written first, so the zip has it   // every log and report file this mod writes (all=true: every .log/.txt/.ini/.json/.csv/.bin in the mod's own folders), plus the settings file and the logs a chapter would write but has not yet (known=true, size 0)
+static std::vector<DiagFile> DiagCollect(bool all, bool flush = true) {
+    if (flush) FlushSettings();   // a settings change from the last moment is written first, so the zip has it (not for the list that is re-read every 10 s while the page is open: that must not write the settings file)   // every log and report file this mod writes (all=true: every .log/.txt/.ini/.json/.csv/.bin in the mod's own folders), plus the settings file and the logs a chapter would write but has not yet (known=true, size 0)
     const std::filesystem::path dll = std::filesystem::path(WidenUtf8(helper::GetCurrentDllDirectory()));
     std::vector<std::filesystem::path> dirs = {SettingsDir(), std::filesystem::path(MvsLogDir()), WebLogDir(), NetLogDir(), CamLogDir(), std::filesystem::path(GfxLogDir(Ex.gfx.logFxDir)), std::filesystem::path(GfxLogDir(Ex.gfx.logFramesDir)), std::filesystem::path(GfxLogDir(Ex.gfx.logSetupDir)), std::filesystem::path(GfxLogDir(Ex.gfx.logEngDir)), std::filesystem::path(WidenUtf8(AudioLogFolder())), dll};
     std::vector<DiagFile> out; std::vector<std::string> seenDirs; std::set<std::string> seenFiles;
@@ -82,7 +82,7 @@ static std::string DiagInfoText() {   // what is in diagnostics.txt: versions an
     line(UpdIssuesText());
     line("Mod version: " + globals::appVersion + "  |  build: " + std::string(kBuildTag));
     line("Windows: " + DiagWindowsVersion());
-    line(std::string("Mode: ") + (globals::voiceOnly ? "voice chat only" : globals::fdMutual ? "full overlay, frame data online only with an opponent who uses it (fixed)" : "full overlay"));
+    line(std::string("Mode: ") + (globals::voiceOnly ? "voice chat only" : globals::fdMutual ? "full overlay, frame data online only with an opponent who uses it (fixed)" : globals::hideOnlineCombatHints ? "full overlay, frame data and the lab held back in every online match (fixed)" : "full overlay"));
     line(std::string("Log options: switch on at start = ") + (Ex.logsAuto == 2 ? "every log" : Ex.logsAuto == 1 ? "light and medium" : "none") + ", zip at game close = " + (Ex.zipMode > 0 ? kZipModes[std::clamp(Ex.zipMode, 0, 4)] : "none") + ", guide folder = " + (Ex.guideDir.empty() ? "default docs folder next to the settings" : "chosen by the user"));
     { std::lock_guard lock(updateMutex); line("Update check: state " + std::to_string(updateState.load()) + ", latest known '" + updateLatest + "'"); }
     line("Game data (tkdata.bin) stamp: " + mvs::TkdataStamp(MvsTk().path));
@@ -455,7 +455,7 @@ static void DrawDiagTab() {
     Tip("Back to the default: log files ticked, the settings file and the .bin recordings not ticked.");
     if (ImGui::Checkbox("Show every file in the mod's folders (not only the logs)", &diagShowAll)) diagFilesAt = 0;
     Tip("Default OFF. Also lists other .txt, .csv, .json, .ini and .bin files found in the log and settings folders, so you can tick exactly what you want to send.");
-    const uint64_t now = GetTickCount64(); if (!diagFilesAt || now - diagFilesAt > 10000) { diagFiles = DiagCollect(diagShowAll); diagFilesAt = now; }
+    const uint64_t now = GetTickCount64(); if (!diagFilesAt || now - diagFilesAt > 10000) { diagFiles = DiagCollect(diagShowAll, false); diagFilesAt = now; }
     int nOn = 0; uint64_t bytes = 0; for (const auto& f : diagFiles) if (!f.known && DiagIsOn(f)) { ++nOn; bytes += f.size; }
     ImGui::TextDisabled("%d file(s) found, %d ticked (%s). Right-click a file to include or leave it out. Green tick = in the zip.", static_cast<int>(std::count_if(diagFiles.begin(), diagFiles.end(), [](const DiagFile& f) { return !f.known; })), nOn, DiagSizeText(bytes).c_str());
     ImGui::BeginChild("diagfiles", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 10), true);
@@ -491,7 +491,7 @@ static void DrawDiagTab() {
     }
     ImGui::EndChild();
     ImGui::BeginDisabled(diagBusy.load());
-    if (ImGui::Button("Make the diagnostics zip")) { diagBusy = true; { std::lock_guard lock(diagMutex); diagStatus = "Working..."; } { std::vector<DiagFile> pick; for (const auto& f : diagFiles) if (!f.known && DiagIsOn(f)) pick.push_back(f); std::thread(DiagMakeZipThread, std::move(pick)).detach(); } }
+    if (ImGui::Button("Make the diagnostics zip")) { FlushSettings(); diagBusy = true; { std::lock_guard lock(diagMutex); diagStatus = "Working..."; } { std::vector<DiagFile> pick; for (const auto& f : diagFiles) if (!f.known && DiagIsOn(f)) pick.push_back(f); std::thread(DiagMakeZipThread, std::move(pick)).detach(); } }
     ImGui::EndDisabled();
     Tip("Writes T8VoD-diagnostics-<date>.zip into a 'diagnostics' folder next to your settings. Big logs are cut to their last 8 MB. Nothing is sent anywhere: you send the zip yourself.");
     ImGui::SameLine(); if (ImGui::Button("Open the zip folder")) DiagOpenFolder(DiagOutDir());

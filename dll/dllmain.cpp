@@ -72,8 +72,12 @@ static DWORD WINAPI onAttach(LPVOID)
 
     const auto options = std::filesystem::path(helper::GetCurrentDllDirectory()) /
         "T8FrameOfDestruction" / "config" / "launch_options.ini";
+#ifndef T8_VOICE_ONLY   // in the voice package this is compiled in and the file is never asked
     globals::voiceOnly = GetPrivateProfileIntW(L"Launch", L"VoiceOnly", 0, options.c_str()) == 1;
+#endif
+#ifndef T8_FD_OFFLINE   // in the offline_frames_only build this is compiled in and the file is never asked
     globals::hideOnlineCombatHints = GetPrivateProfileIntW(L"Launch", L"HideOnlineCombatHints", 0, options.c_str()) != 0;
+#endif
     t8e::Start(globals::mainModule);   // Engine & FPS tab: looks for the game's code on its own thread; changes nothing while every switch is off
     SteamDiagnostics::Start();
     mousehooks::Init();

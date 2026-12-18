@@ -274,7 +274,9 @@ static void FdDrawOnlineSection() {
     ImGui::PopID();
 }
 static void FdDrawLogSection() {   // the only log section in SETTINGS: the frame data log. The other logs, the game-close zip and "switch every log on" are in DIAGNOSTICS; the console log is in CONSOLE.
-    if (!ImGui::CollapsingHeader("FRAME DATA LOG (our own file)")) return;
+    const bool fdLogOpen = ImGui::CollapsingHeader("FRAME DATA LOG");
+    Tip("The log file of this chapter: a plain text file called t8framedata.log in the mod's settings folder, next to your settings. Open the section to switch it on (OFF by default; nothing is written while it is off). It holds one line for every frame data number that is shown and a line when the opponent check decides, so a problem with frame data can be found. It is part of the diagnostics zip. The game and the original mod's files are not touched.");
+    if (!fdLogOpen) return;
     ImGui::PushID("fdlog");
     if (ImGui::Checkbox("Save a frame data log (t8framedata.log)", &Ex.fdn.log)) SaveAllSettings(); LwHere(18, Ex.fdn.log);
     Tip("Default OFF. One line for every frame data number that is shown, and a line when the opponent check decides, so a problem with frame data or with the opponent check can be found. It is OUR file next to your settings; the original mod's files are not touched. It is part of the diagnostics zip. Same switch as in Diagnostics and in the log list.");

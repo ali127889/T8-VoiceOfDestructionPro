@@ -1,13 +1,13 @@
 // RESET SETTINGS TO DEFAULTS (v0.68_175): tick what to put back to the out-of-the-box state, live (no restart), with an undo.
 // Shown on MASTER SAVE and on UPDATES & DIAGNOSTICS > Diagnostics (one set of variables, so both places always agree).
 // How it works: every saved setting is one "VoiceChat.x_something" line. A group removes its lines and the normal loader then falls back to each line's built-in default.
-// Never touched: the Frame advantage / SETTINGS page (own reset button), the CONSOLE, match history, saved chats, logs, screenshots, movesets, browser logins, the blocked-players list and the update address.
+// Never touched: the CONSOLE, match history, saved chats, logs, screenshots, movesets, browser logins, the blocked-players list and the update address.
 // No std headers are included here (this file is included inside namespace menu).
-static constexpr int kRsN = 14;
+static constexpr int kRsN = 15;
 static const char* const kRsLabel[kRsN] = {
     "Hotkeys (every key I assigned)", "Log files: which logs are on or off", "Folders I picked (logs, history, screenshots, game data...)", "Overlay look, sizes and window layout",
     "Voice chat, microphone and input displays", "Text chat: box, word filter, saving options", "Camera settings", "Graphics effects settings", "Moveset selector settings",
-    "Matches & history settings", "Tournament tools settings", "Network, Windows, Research Lab and other options", "Warnings and notices I already dismissed", "My saved presets and quick slots (also the Master save file)"};
+    "Matches & history settings", "Tournament tools settings", "Network, Windows, Research Lab and other options", "Warnings and notices I already dismissed", "My saved presets and quick slots (also the Master save file)", "Training (frame data): look, numbers, hit rings, middle numbers"};
 static const char* const kRsTip[kRsN] = {
     "Every hotkey you set anywhere: voice mute, text chat, camera, graphics, moveset, matches, tournament, logs, Research Lab. They go back to how a new user has them: unassigned, except the menu key (F1) and the chat key.",
     "Every log switch goes back to out of the box: the log files are OFF; the header log icon, the black box and the start-up notice are ON. Log files that were already written are not deleted.",
@@ -22,12 +22,14 @@ static const char* const kRsTip[kRsN] = {
     "Tournament tools options: scoreboard look, names under the life bars, timer, series, notes box. Your tournament files are NOT deleted.",
     "Network tab, Windows chapter, Research Lab options and every other option that is not in a group above.",
     "'Don't warn me again', 'already told' and skipped-update memories. Tick this to see first-time warnings and notices again.",
-    "Voice and diagnostic quick slots and named preset-bar entries. The Master save file in the mod's own folder is renamed to voice_master_save_before_reset.ini (kept, not deleted). A file you picked yourself is left alone. OFF by default."};
+    "Voice and diagnostic quick slots and named preset-bar entries. The Master save file in the mod's own folder is renamed to voice_master_save_before_reset.ini (kept, not deleted). A file you picked yourself is left alone. OFF by default.",
+    "Everything on the TRAINING chapter: the frame data switch, the look of the flying numbers, hit rings, throw break timeline, the big numbers in the middle (and the detail list), the opponent options. The frame data you learned (actionable frames) and your hotkeys are not touched here (hotkeys are in their own group)."};
 
 static bool RsTokLog(const std::string& t) { if (t == "log") return true; if (t.size() > 3 && t.compare(0, 3, "log") == 0) { for (size_t i = 3; i < t.size(); ++i) if (t[i] < '0' || t[i] > '9') return false; return true; } return false; }
 static int RsGroupOf(const std::string& full) {   // -1 = never touched
     const auto dot = full.find('.'); if (dot == std::string::npos) return -1;
-    if (full.compare(0, dot, "VoiceChat") != 0) return -1;   // FrameAdvantageHints and HitRings are the original author's pages
+    { const std::string sec = full.substr(0, dot); if (sec == "FrameAdvantageHints" || sec == "HitRings") return 14; }   // the TRAINING chapter (its own group since v0.68_216)
+    if (full.compare(0, dot, "VoiceChat") != 0) return -1;
     const std::string k = full.substr(dot + 1);
     const auto starts = [&](const char* p) { return k.rfind(p, 0) == 0; };
     if (k == "update_check_url" || k == "update_page_url" || k == "x_share_blocked" || k == "x_game_stamp" || starts("x_mh_rounds_") || starts("x_tt_live") || starts("x_mh_live") || k == "x_tt_over" || k == "x_tt_picks" || k == "microphone_test") return -1;
@@ -122,7 +124,7 @@ static void DrawResetSection() {
     if (now >= rsCountAt) { RsCount(); rsCountAt = now + 3000; }
     if (now >= rsUndoAt) { rsUndoAt = now + 2000; std::error_code ec; rsHaveUndo = !rsUndo.empty() || std::filesystem::exists(RsUndoPath(), ec); }
     ImGui::TextWrapped("Tick what to put back to its default. Then press the button. It happens straight away, so you can look at the overlay like a first-time user, and press 'Undo last reset' to go back to your own settings.");
-    ImGui::TextDisabled("Never touched: match history, saved chats, logs, screenshots, movesets, browser logins, blocked players, the Frame advantage / SETTINGS page and the CONSOLE.");
+    ImGui::TextDisabled("Never touched: match history, saved chats, logs, screenshots, movesets, browser logins, blocked players, your learned frame data and the CONSOLE.");
     if (ImGui::Button("Tick all except my saved presets##rsall")) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13); }
     Tip("Ticks every group except 'My saved presets and quick slots'.");
     ImGui::SameLine(); if (ImGui::Button("Tick all##rsall2")) { for (bool& b : rsPick) b = true; }

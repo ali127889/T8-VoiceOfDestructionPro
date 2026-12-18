@@ -683,8 +683,12 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         }
         voiceHudReference.x = static_cast<float>(fxValue("tile_x", 16, 0, 960));
         voiceHudReference.y = static_cast<float>(fxValue("tile_y", 162, 0, 1080));
-        globals::updateCheckUrl = getValue("VoiceChat", "update_check_url", globals::updateCheckUrl);
-        globals::updatePageUrl = getValue("VoiceChat", "update_page_url", globals::updatePageUrl);
+        {   // an older settings file holds these two as empty text: an empty address means "use the built-in one" (a saved, non-empty address still wins)
+            static const std::string defCheck = globals::updateCheckUrl, defPage = globals::updatePageUrl;
+            std::string c = getValue("VoiceChat", "update_check_url", ""), p = getValue("VoiceChat", "update_page_url", "");
+            globals::updateCheckUrl = c.empty() ? defCheck : c;
+            globals::updatePageUrl = p.empty() ? defPage : p;
+        }
         VoiceChat::micEqLow = fxValue("eq_low", 0, -12, 12);
         VoiceChat::micEqMid = fxValue("eq_mid", 0, -12, 12);
         VoiceChat::micEqHigh = fxValue("eq_high", 0, -12, 12);
@@ -3565,7 +3569,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows the numbers for 10 seconds (also with the tickbox above off) so you can see the place, size and colours. A real match replaces it.");
                 ImGui::SameLine(); ImGui::Checkbox("Keep the preview on", &h.previewKeep);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("The preview stays on until you untick this or a real match starts (then the real numbers take its place). Not remembered after a restart.");
-                if (ImGui::Button("Reset the middle numbers")) { const FrameAdvantageHints d{}; h.cx = d.cx; h.cy = d.cy; h.cscale = d.cscale; h.cHold = d.cHold; h.cBoxMode = d.cBoxMode; h.cDetailMode = d.cDetailMode; h.cDetail = d.cDetail; h.cCols = d.cCols; h.cFont = d.cFont; h.cBg = d.cBg; h.cSame = d.cSame; h.cFromStart = d.cFromStart; h.previewKeep = false; overlay::fdPreviewUntil = 0; for (int i = 0; i < 3; ++i) { h.cFill[i] = d.cFill[i]; h.cLabelFill[i] = d.cLabelFill[i]; h.cText[i] = d.cText[i]; } SaveAllSettings(); }
+                if (ImGui::Button("Reset the middle numbers")) { const FrameAdvantageHints d{}; h.centre = d.centre; h.cx = d.cx; h.cy = d.cy; h.cscale = d.cscale; h.cHold = d.cHold; h.cBoxMode = d.cBoxMode; h.cDetailMode = d.cDetailMode; h.cDetail = d.cDetail; h.cCols = d.cCols; h.cFont = d.cFont; h.cBg = d.cBg; h.cSame = d.cSame; h.cFromStart = d.cFromStart; h.previewKeep = false; overlay::fdPreviewUntil = 0; for (int i = 0; i < 3; ++i) { h.cFill[i] = d.cFill[i]; h.cLabelFill[i] = d.cLabelFill[i]; h.cText[i] = d.cText[i]; } SaveAllSettings(); }
                 ImGui::EndDisabled(); ImGui::EndDisabled(); FdDrawCentreKeys(); ImGui::BeginDisabled(!frameAdvantageHints.master); ImGui::BeginDisabled(!h.centre);
                 ImGui::Separator(); ImGui::TextDisabled("The two number boxes");
                 if (ImGui::Checkbox("Show the boxes from the start of the match", &h.cFromStart)) SaveAllSettings();

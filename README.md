@@ -13,17 +13,17 @@ Go to the **[latest release](https://github.com/ali127889/T8-VoiceOfDestructionP
 | File | What it is |
 |---|---|
 | `T8-FrameOfDestruction-<version>-restricted_online_use-build.zip` | **Recommended for online play.** Everything, with frame data that follows the online rule below. |
-| `T8-FrameOfDestruction-<version>-offline_frames_only-build.zip` | Frame data and the research lab work **offline only**. Everything else works online as normal. |
-| `T8-VoiceOfDestructionPro-<version>-no_frames-build.zip` | Voice chat, camera, tournament tools, movesets, graphics, engine switches. **No frame data at all.** |
+| `T8-FrameOfDestruction-<version>-offline_frames_only-build.zip` | Frame data and the research lab work **offline only**, in every online match, whether or not your opponent has the mod. This is built into the package: no setting, file or command can change it. Everything else works online as normal. |
+| `T8-VoiceOfDestructionPro-<version>-no_frames-build.zip` | Voice chat, camera, tournament tools, movesets, graphics, engine switches. **No frame data at all.** Built into the package: nothing can turn it on. |
 | `T8-Frame_and_VoiceOfDestructionPro-<version>-source.zip` | The full source code of that build, and the build script. |
 | `HOW-TO-INSTALL.txt` | Install steps and the credits. |
 | `SHA256SUMS.txt` | Check codes for the zips, so you can verify your download. |
 
-`<version>` is the release number, for example `v0.68_214`. The ending of each file name never changes.
+`<version>` is the release number, for example `v0.68_219`. The ending of each file name never changes.
 
 ### Online play: download the restricted_online_use zip
 
-For example: **`T8-FrameOfDestruction-v0.68_214-restricted_online_use-build.zip`**
+For example: **`T8-FrameOfDestruction-v0.68_219-restricted_online_use-build.zip`**
 
 This is the build to use if you play online. **Frame data only works in an online match when your opponent has frame data on too**: the original T8-FrameOfDestruction mod, or this mod with its frame data switched on. If your opponent has neither, the frame data stays off for you in that match, and a short message on the loading screen tells you. **Offline, frame data works fully, with no limits.** These rules are built into this zip and no setting, settings file or console command can switch them off. Voice chat, camera, tournament tools and the other chapters work online as normal. The research lab works offline only.
 
