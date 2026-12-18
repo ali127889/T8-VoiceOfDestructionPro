@@ -38,15 +38,15 @@ WHICH FILE IS WHICH
   UPDATE-LOG.txt       what changed in each build, and what is planned.
 
 THE PACKAGES (the name of the zip says which one you have)
-  T8-VoiceOfDestructionPro-<date>-build.zip
+  T8-VoiceOfDestructionPro-<tag>-no_frames-build.zip
       voice chat, text chat, camera, graphics, windows, movesets, research lab, engine. No frame data.
-  T8-FrameOfDestruction-<date>-full_unrestricted-build.zip
+  T8-FrameOfDestruction-<tag>-full_unrestricted-build.zip
       everything, with frame data. Online, frame data is used only when the opponent uses it too
       (a tickbox you can turn off).
-  T8-FrameOfDestruction-<date>-offline_frames_only-build.zip
+  T8-FrameOfDestruction-<tag>-offline_frames_only-build.zip
       frame data and the research lab work OFFLINE only: they are held back in online matches.
       Everything else works online as normal.
-  T8-FrameOfDestruction-<date>-restricted_online_use-build.zip
+  T8-FrameOfDestruction-<tag>-restricted_online_use-build.zip
       online, frame data only works when your opponent has frame data on too (the original mod or
       this mod). The research lab works offline only. These rules are built in and cannot be changed.
 

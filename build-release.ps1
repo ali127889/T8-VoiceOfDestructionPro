@@ -177,7 +177,7 @@ try {
     # the normal DLL goes back in for the packages that follow
     Copy-Item -LiteralPath "$build\T8FrameOfDestruction.dll" -Destination "$stage\plugins\T8FrameOfDestruction.asi" -Force
     Copy-Item -LiteralPath "$build\T8FrameOfDestruction.pdb" -Destination "$stage\plugins\T8FrameOfDestruction.pdb" -Force
-    $voiceArchive = Join-Path $zipDir ("T8-VoiceOfDestructionPro-{0}-build.zip" -f $tag)
+    $voiceArchive = Join-Path $zipDir ("T8-VoiceOfDestructionPro-{0}-no_frames-build.zip" -f $tag)
     Set-Content -LiteralPath $launchOptions -Value '[Launch]', 'VoiceOnly=1' -Encoding ASCII
     Set-Docs 'T8-VoiceOfDestruction Pro' 'T8-VoiceOfDestructionPro-Manual.pdf'
     Compress-Archive -Path "$stage\*" -DestinationPath "$work\voice.zip" -CompressionLevel Optimal
@@ -192,7 +192,7 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "Copying the source failed (robocopy exit code $LASTEXITCODE)." }
     $global:LASTEXITCODE = 0   # robocopy uses 1..7 for "files copied": that is not an error for Build.bat
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-release.example.psd1') -Destination (Join-Path $srcStage 'build-release.psd1') -Force
-    $sourceZip = Join-Path $zipDir ("T8-VoiceOfDestructionPro-{0}-source.zip" -f $tag)
+    $sourceZip = Join-Path $zipDir ("T8-Frame_and_VoiceOfDestructionPro-{0}-source.zip" -f $tag)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($srcStage, $sourceZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     Write-Host "Created: $sourceZip"
@@ -223,9 +223,9 @@ try {
         Set-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -Value $sums -Encoding ASCII
         Write-Host "Folder ready: $dir"
     }
-    $voiceZip = "T8-VoiceOfDestructionPro-$tag-build.zip"; $offlineZip = "T8-FrameOfDestruction-$tag-offline_frames_only-build.zip"
+    $voiceZip = "T8-VoiceOfDestructionPro-$tag-no_frames-build.zip"; $offlineZip = "T8-FrameOfDestruction-$tag-offline_frames_only-build.zip"
     $restrictedZip = "T8-FrameOfDestruction-$tag-restricted_online_use-build.zip"; $fullZip = "T8-FrameOfDestruction-$tag-full_unrestricted-build.zip"
-    $srcName = "T8-VoiceOfDestructionPro-$tag-source.zip"
+    $srcName = "T8-Frame_and_VoiceOfDestructionPro-$tag-source.zip"
     $pubManuals = @('T8-VoiceOfDestructionPro-Manual.pdf', 'T8-FrameOfDestruction-Manual-offline_frames_only.pdf', 'T8-FrameOfDestruction-Manual-restricted_online_use.pdf')
     New-Bundle 'public' @($voiceZip, $offlineZip, $restrictedZip) $pubManuals
     if ($buildPrivate) { New-Bundle 'private' @($voiceZip, $offlineZip, $restrictedZip, $fullZip) ($pubManuals + 'T8-FrameOfDestruction-Manual-full_unrestricted.pdf') }
