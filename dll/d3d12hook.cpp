@@ -132,7 +132,8 @@ namespace d3d12hook {
             console::p2.reset();
         }
         previouslyHidden = hidden;
-        overlay::SetCamera(std::nullopt);
+        // FA revisions need the same camera as the draw that follows them (the engine corrects numbers during gameLog.update).
+        try { overlay::SetCamera(gameReader && !hidden ? gameReader->read_camera() : std::nullopt); } catch (...) { overlay::SetCamera(std::nullopt); }
         if (gameReader) {
             try {
                 if (!hidden) {
@@ -144,7 +145,6 @@ namespace d3d12hook {
                 VoiceChat::localPlayerSlot = localP1 ? (*localP1 ? 0 : 1) : -1;
                 resbus::memSlot = VoiceChat::localPlayerSlot.load();
                 { const int sb = ScreenSideFrom(VoiceChat::localPlayerSlot.load()); VoiceChat::localScreenSide = sb >= 0 ? (sb ^ (globals::swapTileSides ? 1 : 0)) : -1; }
-                if (!hidden) overlay::SetCamera(gameReader->read_camera());
             } catch (const std::exception& e) {
                 console::AddLogError(std::format("gameReader update: {}", e.what()));
                 VoiceChat::localPlayerSlot = -1; VoiceChat::localScreenSide = -1;

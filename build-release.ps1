@@ -2,7 +2,6 @@
 [CmdletBinding()]
 param(
     [string]$Dinput8Path,
-    [string]$ActionableFramesPath,
     [string]$OutputDirectory,
     [string]$GameDirectory,
     [string]$ConfigPath
@@ -18,7 +17,7 @@ if (!$ConfigPath) {
 $ConfigPath = (Resolve-Path -LiteralPath $ConfigPath).Path
 $settings = Import-PowerShellDataFile -LiteralPath $ConfigPath
 $configRoot = Split-Path -Parent $ConfigPath
-$requiredKeys = @('OutputDirectory', 'MemoryAddressPath', 'ActionableFramesPath', 'ReadmePath', 'Dinput8Path', 'LoaderUrl', 'LoaderSha256')
+$requiredKeys = @('OutputDirectory', 'MemoryAddressPath', 'ReadmePath', 'Dinput8Path', 'LoaderUrl', 'LoaderSha256')
 foreach ($key in $requiredKeys) {
     if (!$settings.ContainsKey($key) -or $settings[$key] -isnot [string] -or
         ($key -ne 'Dinput8Path' -and [string]::IsNullOrWhiteSpace($settings[$key]))) {
@@ -45,7 +44,6 @@ function Resolve-ConfigPath([string]$Path) {
     return Join-Path $configRoot $Path
 }
 if (!$PSBoundParameters.ContainsKey('Dinput8Path')) { $Dinput8Path = Resolve-ConfigPath $settings.Dinput8Path }
-if (!$PSBoundParameters.ContainsKey('ActionableFramesPath')) { $ActionableFramesPath = Resolve-ConfigPath $settings.ActionableFramesPath }
 if (!$PSBoundParameters.ContainsKey('OutputDirectory')) { $OutputDirectory = Resolve-ConfigPath $settings.OutputDirectory }
 $memoryAddressPath = Resolve-ConfigPath $settings.MemoryAddressPath
 $installPath = Join-Path $PSScriptRoot 'packaging\HOW-TO-INSTALL.txt'   # the install text (credits underneath), in every zip
@@ -90,7 +88,6 @@ New-Item -ItemType Directory -Path $build, $config, $zipDir -Force | Out-Null
 
 try {
     Copy-Item -LiteralPath $memoryAddressPath -Destination "$config\memory_address.ini"
-    Copy-Item -LiteralPath $ActionableFramesPath -Destination "$config\actionable_frames.json"
     # The moveset engine (TKMovesets2 by Kiloutre) is bundled so the MOVESETS chapter works with no setup. Goes into every zip.
     $tkm = Join-Path $PSScriptRoot 'bundled\MovesetEngine'
     if (Test-Path -LiteralPath $tkm) { Copy-Item -LiteralPath $tkm -Destination (Join-Path $stage 'plugins\T8FrameOfDestruction\MovesetEngine') -Recurse }

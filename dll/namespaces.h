@@ -220,7 +220,11 @@ namespace overlay {
         const std::optional<WorldPoint>& worldOrigin = std::nullopt,
         int side = -1, const std::string& label = "", const std::string& detail = "");
     extern void SetCamera(const std::optional<CameraSnapshot>& camera);
-    extern void UpdateFlyingText(uint64_t id, const std::string& text);
+    extern uint64_t AddPublishedFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
+        const std::optional<WorldPoint>& origin, int side = -1, uint64_t oldId = 0, const std::string& label = "", const std::string& detail = "");
+    extern uint64_t UpdateFlyingText(uint64_t id, const std::string& text,
+        const std::optional<ScreenAnchor>& anchor = std::nullopt, const std::optional<WorldPoint>& origin = std::nullopt,
+        int side = -1, const std::string& label = "", const std::string& detail = "");   // side / label / detail feed the middle numbers (the engine passes them with every correction)
 }
 
 namespace console {

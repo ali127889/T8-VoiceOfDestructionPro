@@ -7,7 +7,6 @@
     # $true: also make the private folder (with the full_unrestricted zip). Keep it $false in anything you publish: the public source only makes the public folder.
     BuildPrivate = $false
     MemoryAddressPath = 'config\memory_address.ini'
-    ActionableFramesPath = 'config\actionable_frames.json'
     ReadmePath = 'packaging\HOW-TO-INSTALL.txt'
 
     # Leave empty to download the x64 ASI loader automatically.

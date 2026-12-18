@@ -248,24 +248,39 @@ namespace overlay {
     bool centreDragging = false;
     void ClearCentre(bool detail, bool boxes) { if (detail) centreDetail.clear(); if (boxes) { centreBox[0] = CentreBox(); centreBox[1] = CentreBox(); } }
 
-    uint64_t AddFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
-        const std::string& hitType, const std::optional<WorldPoint>& worldOrigin, int side, const std::string& label, const std::string& detail) {
-        if (!menu::frameAdvantageHints.master || fdOnlineBlocked) return 0;
-        if (fdLogSink) fdLogSink(std::format("{} {} {}{}", side == 0 ? "p1" : side == 1 ? "p2" : "--", text, label, detail.empty() ? "" : "  [" + detail + "]"));
-        static uint64_t nextId = 0;
-        const uint64_t id = ++nextId;   // one id for the flying number and the middle box, so a later correction reaches both
-        if (menu::frameAdvantageHints.centre && side >= 0 && side < 2 && text != "JGL" && text != "KND") {
-            centreBox[side] = { text, label, id, ImGui::GetTime() };
+    static uint64_t NextVisualId() { static uint64_t nextId = 0; return ++nextId; }   // one id for the flying number and the middle box, so a later correction reaches both
+    // The big numbers in the middle and the frame data log are fed from here, from the start of a visual and from every later correction of it.
+    // oldId: the id this publication had before (an update can end in a new id when the first number was already gone): the box then keeps its place.
+    static void FeedCentre(int side, uint64_t id, uint64_t oldId, const std::string& text, const std::string& label, const std::string& detail) {
+        if (side < 0 || side > 1 || !id || text.empty() || text == "JGL" || text == "KND") return;
+        static uint64_t loggedId[2] = {0, 0}; static std::string loggedText[2];
+        if (fdLogSink && (loggedId[side] != id || loggedText[side] != text)) {
+            loggedId[side] = id; loggedText[side] = text;
+            fdLogSink(std::format("{} {} {}{}", side == 0 ? "p1" : "p2", text, label, detail.empty() ? "" : "  [" + detail + "]"));
+        }
+        if (!menu::frameAdvantageHints.centre) return;
+        CentreBox& b = centreBox[side];
+        if (b.id == id || (oldId && b.id == oldId)) {   // the same publication, corrected: the box and its detail line are updated, nothing is added
+            b.id = id; b.fa = text; if (!label.empty()) b.label = label;
+            if (!detail.empty() && !centreDetail.empty()) centreDetail.back() = detail;
+        } else {
+            b = { text, label, id, ImGui::GetTime() };
             if (!detail.empty()) { centreDetail.push_back(detail); while (centreDetail.size() > 5) centreDetail.pop_front(); }
         }
+    }
+
+    static uint64_t StartFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
+        const std::string& hitType, const std::optional<WorldPoint>& worldOrigin, bool publication) {
+        if (!menu::frameAdvantageHints.master || fdOnlineBlocked) return 0;
+        const uint64_t id = NextVisualId();
         if (!menu::frameAdvantageHints.enabled) {
             return id;
         }
 
         const auto display = ImGui::GetIO().DisplaySize;
         if (display.x <= 0 || display.y <= 0) return 0;
-        const bool locked = menu::frameAdvantageHints.lockToWorld;
-        const bool spatial = locked || menu::frameAdvantageHints.startPositionMode == 1;
+        const bool locked = publication ? worldOrigin.has_value() : menu::frameAdvantageHints.lockToWorld;
+        const bool spatial = publication || locked || menu::frameAdvantageHints.startPositionMode == 1;
         ImVec2 startPosition(display.x * 0.5f, display.y * 0.5f);
         int randomNumX = 0, randomNumY = 0;
         if (!spatial) {
@@ -288,7 +303,7 @@ namespace overlay {
         if (menu::frameAdvantageHints.debugInfo) {
             console::AddLog(std::format("AddFlyingText startPosition {} {} randomNum {} {}", startPosition.x, startPosition.y, randomNumX, randomNumY));
         }
-        ImColor color = getColor(text);
+        ImColor color = text.empty() ? ImColor(255, 255, 255) : getColor(text);
         flyingTexts.push_back({
             id,
             text,
@@ -318,21 +333,62 @@ namespace overlay {
         return id;
     }
 
-    void UpdateFlyingText(uint64_t id, const std::string& value) {
-        if (id == 0) return;
-        for (auto& b : centreBox) if (b.id == id && value != "JGL" && value != "KND") b.fa = value;
-        for (auto& text : flyingTexts) {
-            if (text.id == id) {
-                text.text = value;
-                text.color = getColor(value);
-                text.color.Value.w = text.alpha;
-                return;
+    uint64_t AddFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
+        const std::string& hitType, const std::optional<WorldPoint>& worldOrigin, int side, const std::string& label, const std::string& detail) {
+        const uint64_t id = StartFlyingText(text, anchor, hitType, worldOrigin, false);
+        FeedCentre(side, id, 0, text, label, detail);
+        return id;
+    }
+
+    uint64_t AddPublishedFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
+        const std::optional<WorldPoint>& origin, int side, uint64_t oldId, const std::string& label, const std::string& detail) {
+        const uint64_t id = (anchor && origin && std::abs(anchor->horizontal) <= 1 && std::abs(anchor->vertical) <= 1)
+            ? StartFlyingText(text, anchor, "", origin, true) : StartFlyingText(text, std::nullopt, "", std::nullopt, true);
+        FeedCentre(side, id, oldId, text, label, detail);
+        return id;
+    }
+
+    uint64_t UpdateFlyingText(uint64_t id, const std::string& value,
+        const std::optional<ScreenAnchor>& anchor, const std::optional<WorldPoint>& origin,
+        int side, const std::string& label, const std::string& detail) {
+        if (!id) return 0;
+        if (!menu::frameAdvantageHints.master || fdOnlineBlocked) return id;
+        const bool numeric = !value.empty() && value != "JGL" && value != "KND";
+        for (auto it = flyingTexts.begin(); it != flyingTexts.end(); ++it) {
+            if (it->id != id) continue;
+            const auto display = ImGui::GetIO().DisplaySize;
+            bool onScreen = it->position.x >= 0 && it->position.x <= display.x &&
+                it->position.y >= 0 && it->position.y <= display.y;
+            // Without a camera sample, keep the last known screen position.
+            if (it->worldLocked && it->worldOrigin && currentCamera) {
+                auto point = *it->worldOrigin;
+                point.y += it->worldRise;
+                auto projected = currentCamera->project(point);
+                onScreen = projected && std::abs(projected->horizontal) <= 1 && std::abs(projected->vertical) <= 1;
             }
+            constexpr float minReadableAlpha = 0.25f;
+            if (numeric && (!onScreen || it->alpha < minReadableAlpha)) {
+                flyingTexts.erase(it);
+                break;
+            }
+            // The original look lives a fixed number of frames. The new engine starts a visual as an empty ring and the number arrives later,
+            // so by then the life of the original look could be spent: the life starts again when the number first shows up.
+            if (it->legacy && numeric && it->text.empty()) { it->alpha = 1.0f; it->speed = menu::frameAdvantageHints.flySpeed; it->worldRise = 0.0f; it->startY = it->position.y; }
+            it->text = value;
+            it->color = getColor(value);
+            it->color.Value.w = it->alpha;
+            FeedCentre(side, id, id, value, label, detail);
+            return id;
         }
+        // Expired or no longer readable. Start at the current fighter midpoint,
+        // not at the original impact; a correction is not a second hit ring.
+        if (numeric) return AddPublishedFlyingText(value, anchor, origin, side, id, label, detail);
+        FeedCentre(side, id, id, value, label, detail);
+        return id;
     }
 
     void DrawTextWithOutline(ImDrawList* drawList, ImFont* font, const FlyingText& text) {
-        if (text.text == "JGL" || text.text == "KND") return;
+        if (text.text.empty() || text.text == "JGL" || text.text == "KND") return;
         ImVec4 outline = text.outlineColor.Value;
         outline.w = text.alpha;
         if (const float bold = menu::frameAdvantageHints.boldness; bold > 0.01f && !menu::frameAdvantageHints.legacyFade) {   // heavier strokes: the number is drawn again a hair to each side
@@ -376,14 +432,15 @@ namespace overlay {
             // ��������� ��������� � ������������
             bool visible = true;
             float rise = 0.0f;
-            if (text.legacy) text.speed *= text.acceleration;
+            const float k60 = (std::min)((std::max)(io.DeltaTime * 60.0f, 0.25f), 4.0f);   // the original look counts frames: scaled so it lasts the same time at 60, 144 or 240 fps
+            if (text.legacy) text.speed *= std::pow(text.acceleration, k60);
             else {   // the newer looks: time-based (the same on a 60 or a 240 fps screen), stays readable first, then rises faster as it fades
                 text.age += (std::min)(io.DeltaTime, 0.1f);
                 const float total = (std::max)(0.1f, text.holdS + text.fadeS), p = (std::min)(text.age / total, 1.0f), k = 3.27f;
                 rise = 508.0f * text.speed * (std::exp(k * p) - 1.0f) / (std::exp(k) - 1.0f);
             }
             if (text.worldLocked && text.worldOrigin) {
-                if (text.legacy) text.worldRise += text.speed; else text.worldRise = rise;
+                if (text.legacy) text.worldRise += text.speed * k60; else text.worldRise = rise;
                 WorldPoint point = *text.worldOrigin;
                 point.y += text.worldRise; // Tekken world Y is vertical (game units).
                 const auto anchor = currentCamera ? currentCamera->project(point) : std::nullopt;
@@ -395,15 +452,16 @@ namespace overlay {
             }
             else {
                 // TEST/missing world data uses the ordinary screen-space flight.
-                if (text.legacy) text.position.y -= text.speed; else text.position.y = text.startY - rise;
+                if (text.legacy) text.position.y -= text.speed * k60; else text.position.y = text.startY - rise;
             }
-            if (text.legacy) text.alpha -= menu::frameAdvantageHints.fadeSpeed;
+            if (text.legacy) text.alpha -= menu::frameAdvantageHints.fadeSpeed * k60;
             else text.alpha = text.age < text.holdS ? 1.0f : 1.0f - (text.age - text.holdS) / text.fadeS;
             text.color.Value.w = (std::max)(0.0f, text.alpha);
 
             const auto& ring = menu::frameAdvantageHints.hitRing;
             if (visible && ring.enabled && text.ringType >= 0 && text.alpha > 0.0f) {
-                const ImVec2 size = font->CalcTextSizeA(text.fontSize, FLT_MAX, 0.0f, text.text.c_str());
+                const ImVec2 size = text.text.empty() ? ImVec2(text.fontSize, text.fontSize) :
+                    font->CalcTextSizeA(text.fontSize, FLT_MAX, 0.0f, text.text.c_str());
                 ImVec2 center = text.position;
                 if (!text.centered) {
                     center.x += size.x * 0.5f;

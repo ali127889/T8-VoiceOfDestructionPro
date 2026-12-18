@@ -248,7 +248,8 @@ break entry waits for paired publications matching both recovery timers.
 Engagers (+9), and four Heat Smash hits (+5). It covers the alternative Heat
 run/recovery animations, retained recovery endpoints after the attacker starts
 walking, and synchronized cinematic recovery changes. b1+2 and Heat Smash
-revise the existing floating label; Heat Engager waits for the final publication.
+append a new floating value if the publication differs from the estimate;
+Heat Engager waits for the final publication.
 
 Verified values (block / hit):
 
@@ -264,8 +265,12 @@ Verified values (block / hit):
 - Victor Iai: 1+2 and 1,2 update to +3 (seven cases), delayed 1,2 to -19
   (three cases), d2 to +4 (four cases). Updates follow recovery chains and
   timer-preserving multi-hit continuations, requiring a fresh opposite-signed
-  publication matching both remaining recovery timers. The existing floating
-  label is revised by ID after publication; an initial estimate may appear first.
+  publication matching both remaining recovery timers. A changed published FA
+  starts a separate world-locked flight halfway between the two body positions
+  on the publication frame, without a second hit ring. Missing positions or an
+  unavailable/off-screen projection at publication fall back to screen center.
+  The initial estimate finishes its own animation. A confirmed blocked dash
+  endpoint gets its own publication even if it matches the estimate (Bryan +5).
 - Kunimitsu qcf1: eight hits (-4) and seven blocks (-13), close and far.
   Category 0x100003 waits for actual contact, restarted recovery and a published
   FA matching both recovery timers. Intermediate +37/-2 and pre-contact -36 are
@@ -276,14 +281,9 @@ Verified values (block / hit):
   duplicate floating label or changes to the other player's label.
 
 Action frames are learned from changes at +0x5e4, including changes on entry
-to a new animation. Live GameLog loads `actionable_frames.json` beside
-`memory_address.ini` on its first update and saves changed values through a
-temporary file and atomic replacement. The JSON format matches Python:
-`{"6:1889": 26, "17:1719": 26}`. Missing/malformed files are ignored; a save
-failure is logged without discarding the in-memory learning. Resetting practice
-retains learned values. The replay harness disables live persistence and tests
-round-trip, changed values, Python JSON compatibility and malformed/missing
-files using a separate temporary file. Jin's first stance
+to a new animation. GameLog keeps observations in memory across practice resets.
+The replay harness checks that a new GameLog starts empty and that later
+observations can revise a value within the same instance. Jin's first stance
 entry waits one frame when necessary. Heat entries wait for the matching signed
 pair at +0x2354 during the run-in, retaining the original strike metadata.
 No move overrides or expression evaluator are used.
@@ -365,6 +365,24 @@ Menu interaction and animated text rendering need an injected in-game check.
 
 ## Hit rings
 
+Steve's `1+2` is a mandatory two-strike sequence: the first move's cancel
+list has a commandless contact/whiff fork and an unconditional default at
+its endpoint. Only a matching transition into another attack on the same
+advancing timer suppresses the intermediate FA. The first contact still
+emits a ring; a whiff does not. Optional strings such as `1,2` retain both
+values. Unknown cancel layouts fall back to ordinary per-strike labels.
+
+Early handoffs also occur on `f1+2` and `b1+2`. In `f3,1+2`, a button
+can select a different successor, but releasing it still takes a commandless
+route on the same tick. The optional selector alone is not evidence that the
+sequence can stop. The last strike retains its ordinary FA and late revisions.
+
+Dragunov `ss2,1+2` checks the same rule with two button selectors at the
+same deadline. `ss2` itself has only input-dependent branches and keeps its
+label. During `1+2`, contact precedes the automatic branch by up to two
+frames: verify the actual next strike before emitting a ring-only intermediate
+contact. In the capture, the last strike is +2 on hit and -4 on block.
+
 `SETTINGS > Frame Advantage Hints > Hit rings` controls expanding hollow rings
 on hit/block publications. Rings follow the flying label's center and opacity;
 whiffs have no ring. Launch/knockdown contacts can show a ring while their
@@ -425,3 +443,11 @@ heights. From `dll/` in an x64 developer cmd prompt:
 cl /nologo /std:c++20 /EHsc /MD /Gy /I. tests\settings.cpp menu.cpp ini.cpp imgui\imgui.cpp imgui\imgui_draw.cpp imgui\imgui_tables.cpp imgui\imgui_widgets.cpp /Fo%LOCALAPPDATA%\Temp\opencode\ /Fe%LOCALAPPDATA%\Temp\opencode\t8_settings.exe /link /OPT:REF
 %LOCALAPPDATA%\Temp\opencode\t8_settings.exe
 ```
+### Calculation events vs. flying text
+
+The headless replay prints FA calculation events by default so they can be
+compared to the Python reference. Pass `--flights` after the capture path
+to print values sent to the overlay (initial text and in-place updates),
+optionally with `swap`. An update does not start another flight; empty
+impact rings produce no numeric output. The live monitor logs only the
+settled value for each contact.

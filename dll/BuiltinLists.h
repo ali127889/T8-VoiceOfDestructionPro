@@ -115,13 +115,14 @@ overlay_call_rva = 0x6a634d0
 dialog_rva = 0x8e11de8
 
 )INI"},
-    {2, "updated", "Updated list", "The addresses for the game build after the December 2026 update (found by Voice of Destruction Pro).", 2,
+    {2, "updated", "Updated list", "The addresses for the game build after the December 2026 update (found by Voice of Destruction Pro).", 3,
         R"INI(; Tekken 8 build 6B180FFF / 0A7B0000 (after the 3.03.02 update): addresses re-found in the new game file by matching the same code and the
 ; same distances between neighbouring globals. NOT yet checked on a running game: check them in RESEARCH LAB > Known addresses.
 ;   confident: name_blocks_rva, world_rva, all [VoiceSteam] and trace entries (the exact code bytes the mod checks were found, once each).
 ;   likely:    player_data_pointer_offset first number (the game code follows it with +0x10 as the chain does).
 ;   Rev 2: opponent_side, [VoiceIdentity] and [VoiceCustomLobby] re-found by following the same code in the old and the new game file (every reference of
 ;   the old global was matched in the new file and all of them agree). subsystem_rva corrected (was off by 0x20). id_vtable_rva is the least certain.
+;   Rev 3: session_vtable_rva and id_vtable_rva now taken from the original author's v0.0.5 list (checked by him on a running game: 3.03.06); body_position and [FrameAdvantage] published_slot added (read by the new frame data engine). steamclient_method_rva stays as it was (it belongs to the Steam client, not the game).
 ; Previously: Tekken 8 3.03.02: player/side/camera chains checked after a full game restart.
 ; Practice, room and match identity checks: dll/tests/address_checks_3_03_02.md.
 ; Multiple offsets are not fallbacks: the reader uses the first field offset.
@@ -143,6 +144,7 @@ opponent_side = 0x9bf0068 0x4
 ; to the same rollback frame/player base as PlayerDataAddress (float XYZ).
 ; Contact is cached by the game: only consume it on a fresh hit/block.
 [SpatialPlayerData]
+body_position = 0x2f0
 contact_position = 0x3620
 attack_hitbox_position = 0x29d0
 
@@ -163,6 +165,10 @@ accepted = 0x700
 counter = 0x1c88
 input = 0x3fec
 tag = 0x6b0
+
+; Encoded integer in each fighter's rollback record (not a raw DWORD): the frame advantage the game itself publishes (Rev 3, from the original author's 0.0.5 list).
+[FrameAdvantage]
+published_slot = 0x1ca0
 
 [PlayerDataAddress]
 move_id = 0x550
@@ -214,8 +220,8 @@ matchmaking_context_rva = 0x97d6c20
 [VoiceCustomLobby]
 root_rva = 0x9bf07d0
 owner_vtable_rva = 0x85acad0
-session_vtable_rva = 0x85acac8
-id_vtable_rva = 0x85ac968
+session_vtable_rva = 0x85acd50
+id_vtable_rva = 0x85acd28
 member_vtable_rva = 0x85aca68
 pe_timestamp = 0x6b180fff
 image_size = 0xa7b0000

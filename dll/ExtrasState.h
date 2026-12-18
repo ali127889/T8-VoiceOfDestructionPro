@@ -131,7 +131,7 @@ struct FdNetCfg {   // SETTINGS (frame data) > "ONLINE: OPPONENT CHECK". Not in 
     bool log = false; std::string logDir;  // our own frame data log file (t8framedata.log), off by default
     OvCfg box = [] { OvCfg c(86, 24, 140); c.bgAlpha = 78; return c; }();   // top right, under the notifications
 };
-static const char* const kBuildTag = "v0.68_219";   // the build tag shown in Diagnostics and the info overlay
+static const char* const kBuildTag = "v0.68_222";   // the build tag shown in Diagnostics and the info overlay
 struct EngOvCfg {   // GRAPHICS > Info overlay: live numbers on the game screen. Everything off by default (box.on = the overlay is shown).
     OvCfg box = [] { OvCfg c(9, 2, 90); c.bgAlpha = 60; return c; }();   // where / how big / colours / drag / pin: the same box as the other overlay boxes (its hover toolbar works too)
     std::string rows;                      // one character per row of the list in EngineUI.h: '1' shown, '0' hidden; empty = the standard rows

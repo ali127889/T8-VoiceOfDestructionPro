@@ -19,11 +19,11 @@ Go to the **[latest release](https://github.com/ali127889/T8-VoiceOfDestructionP
 | `HOW-TO-INSTALL.txt` | Install steps and the credits. |
 | `SHA256SUMS.txt` | Check codes for the zips, so you can verify your download. |
 
-`<version>` is the release number, for example `v0.68_219`. The ending of each file name never changes.
+`<version>` is the release number, for example `v0.68_222`. The ending of each file name never changes.
 
 ### Online play: download the restricted_online_use zip
 
-For example: **`T8-FrameOfDestruction-v0.68_219-restricted_online_use-build.zip`**
+For example: **`T8-FrameOfDestruction-v0.68_222-restricted_online_use-build.zip`**
 
 This is the build to use if you play online. **Frame data only works in an online match when your opponent has frame data on too**: the original T8-FrameOfDestruction mod, or this mod with its frame data switched on. If your opponent has neither, the frame data stays off for you in that match, and a short message on the loading screen tells you. **Offline, frame data works fully, with no limits.** These rules are built into this zip and no setting, settings file or console command can switch them off. Voice chat, camera, tournament tools and the other chapters work online as normal. The research lab works offline only.
 

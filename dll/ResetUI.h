@@ -23,7 +23,7 @@ static const char* const kRsTip[kRsN] = {
     "Network tab, Windows chapter, Research Lab options and every other option that is not in a group above.",
     "'Don't warn me again', 'already told' and skipped-update memories. Tick this to see first-time warnings and notices again.",
     "Voice and diagnostic quick slots and named preset-bar entries. The Master save file in the mod's own folder is renamed to voice_master_save_before_reset.ini (kept, not deleted). A file you picked yourself is left alone. OFF by default.",
-    "Everything on the TRAINING chapter: the frame data switch, the look of the flying numbers, hit rings, throw break timeline, the big numbers in the middle (and the detail list), the opponent options. The frame data you learned (actionable frames) and your hotkeys are not touched here (hotkeys are in their own group)."};
+    "Everything on the TRAINING chapter: the frame data switch, the look of the flying numbers, hit rings, throw break timeline, the big numbers in the middle (and the detail list), the opponent options. Your hotkeys are not touched here (hotkeys are in their own group)."};
 
 static bool RsTokLog(const std::string& t) { if (t == "log") return true; if (t.size() > 3 && t.compare(0, 3, "log") == 0) { for (size_t i = 3; i < t.size(); ++i) if (t[i] < '0' || t[i] > '9') return false; return true; } return false; }
 static int RsGroupOf(const std::string& full) {   // -1 = never touched
@@ -124,7 +124,7 @@ static void DrawResetSection() {
     if (now >= rsCountAt) { RsCount(); rsCountAt = now + 3000; }
     if (now >= rsUndoAt) { rsUndoAt = now + 2000; std::error_code ec; rsHaveUndo = !rsUndo.empty() || std::filesystem::exists(RsUndoPath(), ec); }
     ImGui::TextWrapped("Tick what to put back to its default. Then press the button. It happens straight away, so you can look at the overlay like a first-time user, and press 'Undo last reset' to go back to your own settings.");
-    ImGui::TextDisabled("Never touched: match history, saved chats, logs, screenshots, movesets, browser logins, blocked players, your learned frame data and the CONSOLE.");
+    ImGui::TextDisabled("Never touched: match history, saved chats, logs, screenshots, movesets, browser logins, blocked players and the CONSOLE.");
     if (ImGui::Button("Tick all except my saved presets##rsall")) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13); }
     Tip("Ticks every group except 'My saved presets and quick slots'.");
     ImGui::SameLine(); if (ImGui::Button("Tick all##rsall2")) { for (bool& b : rsPick) b = true; }
