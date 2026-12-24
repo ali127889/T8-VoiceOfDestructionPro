@@ -24,6 +24,8 @@ static std::string DiagStamp() {
 static std::string DiagSizeText(uint64_t b) { char t[32]; if (b >= 1048576) snprintf(t, sizeof t, "%.1f MB", b / 1048576.0); else snprintf(t, sizeof t, "%llu KB", static_cast<unsigned long long>((b + 1023) / 1024)); return t; }
 static std::string ucLast;   // the time of the last 'Check everything now' (UPDATE CHECK section, UpdWarnUI.h)
 static void DrawUpdateCheckSection();   // defined in UpdWarnUI.h
+static void DrawGameCheckPage();   // defined in GameCheckUI.h
+static std::string GcDiagText();
 static std::filesystem::path DiagOutDir() { return SettingsDir() / "diagnostics"; }
 static std::filesystem::path DiagBackupDir() { return SettingsDir() / "backups"; }
 static std::string DiagLower(std::string s) { for (char& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c))); return s; }
@@ -56,7 +58,7 @@ static std::vector<DiagFile> DiagCollect(bool all, bool flush = true) {
         const std::filesystem::path sp(kv::userSettings->GetPath()); const std::string k = DiagLower(sp.string()); bool have = false; for (const auto& f : out) if (f.key == k) have = true;
         if (!have) { std::error_code e; DiagFile f; f.path = sp; f.label = sp.filename().string(); f.size = std::filesystem::file_size(sp, e); f.settings = true; f.key = k; out.push_back(f); }
     }
-    const std::pair<const char*, bool> wanted[] = {{"t8moveset.log", Ex.mvs.log}, {"t8console.log", Ex.conLog}, {"t8framedata.log", Ex.fdn.log}, {"t8gfx_effects.log", Ex.gfx.logFx}, {"t8gfx_frames.log", Ex.gfx.logFrames}, {"t8gfx_setup.log", Ex.gfx.logSetup}, {"t8engine.log", Ex.gfx.logEng}, {"t8matches.log", Ex.mh.log}, {"t8research.log", Ex.mh.rsLog}, {"t8slow.log", Ex.diagSlow}, {"t8input.log", Ex.diagInput}, {"t8tournament.log", Ex.tt.log}, {"t8chatlog.log", Ex.clDiag}, {"t8chat_errors.log", true}};
+    const std::pair<const char*, bool> wanted[] = {{"t8moveset.log", Ex.mvs.log}, {"t8console.log", Ex.conLog}, {"t8framedata.log", Ex.fdn.log}, {"t8hiteffects.log", hitfx::cfg.log}, {"t8hud.log", Ex.hud.log}, {"t8visualeffects.log", vfx::cfg.log}, {"t8gfx_effects.log", Ex.gfx.logFx}, {"t8gfx_frames.log", Ex.gfx.logFrames}, {"t8gfx_setup.log", Ex.gfx.logSetup}, {"t8engine.log", Ex.gfx.logEng}, {"t8matches.log", Ex.mh.log}, {"t8research.log", Ex.mh.rsLog}, {"t8slow.log", Ex.diagSlow}, {"t8input.log", Ex.diagInput}, {"t8tournament.log", Ex.tt.log}, {"t8chatlog.log", Ex.clDiag}, {"t8chat_errors.log", true}};
     for (const auto& w : wanted) { bool have = false; for (const auto& f : out) if (DiagLower(f.label) == w.first) have = true;
         if (!have) { DiagFile f; f.label = w.first; f.known = true; f.key = std::string("(none)") + w.first; out.push_back(f); } }
     std::sort(out.begin(), out.end(), [](const DiagFile& a, const DiagFile& b) { if (a.known != b.known) return b.known; return a.label < b.label; });
@@ -83,12 +85,15 @@ static std::string DiagInfoText() {   // what is in diagnostics.txt: versions an
     line("Mod version: " + globals::appVersion + "  |  build: " + std::string(kBuildTag));
     line("Windows: " + DiagWindowsVersion());
     line(std::string("Mode: ") + (globals::voiceOnly ? "voice chat only" : globals::fdMutual ? "full overlay, frame data online only with an opponent who uses it (fixed)" : globals::hideOnlineCombatHints ? "full overlay, frame data and the lab held back in every online match (fixed)" : "full overlay"));
+    line(std::string("Hit effects: ") + hitfx::StateLine());
+    line(std::string("Visual effects: ") + vfx::StateLine());   // its own chapter and switch; works with frame data off and in every package
     line(std::string("Log options: switch on at start = ") + (Ex.logsAuto == 2 ? "every log" : Ex.logsAuto == 1 ? "light and medium" : "none") + ", zip at game close = " + (Ex.zipMode > 0 ? kZipModes[std::clamp(Ex.zipMode, 0, 4)] : "none") + ", guide folder = " + (Ex.guideDir.empty() ? "default docs folder next to the settings" : "chosen by the user"));
     { std::lock_guard lock(updateMutex); line("Update check: state " + std::to_string(updateState.load()) + ", latest known '" + updateLatest + "'"); }
     line("Game data (tkdata.bin) stamp: " + mvs::TkdataStamp(MvsTk().path));
     line("Moveset engine found: " + std::string(MvsExeOk() ? "yes" : "no") + ", library files listed: " + std::to_string(mvsLib.size()) + ", built state " + std::to_string(mvsMadeState));
     line("Moveset animations setting: " + std::to_string(Ex.mvs.cats) + ", practice-only box " + std::to_string(Ex.mvs.ack));
     line("Online moveset: play online " + std::to_string(Ex.mvs.onPlay) + ", online mode " + std::to_string(Ex.mvs.onlMode) + ", allowed games " + std::to_string(Ex.mvs.oppGames) + ", allow Mokujin " + std::to_string(Ex.mvs.allowMoku) + ", allow on the fly " + std::to_string(Ex.mvs.allowFly));
+    line(std::string("Match label: ") + (Ex.mvs.badge ? "on" : "off") + ", shows: " + std::to_string(Ex.mvs.badgeWhen) + " (0 only when a change is possible, 1 whole fight, 2 always, 3 online only, 4 offline only), size " + std::to_string(Ex.mvs.badgeSize) + ", fight known by the engine part: " + (vfx::engineOk.load() ? (vfx::FightNow() ? "in a fight" : "no fight") : "engine not ready"));
     line("Offline changer: P1 mode " + std::to_string(Ex.mvs.chgMode[0]) + ", P2 mode " + std::to_string(Ex.mvs.chgMode[1]) + ", presets offline " + std::to_string(Ex.mvs.preN[0]) + ", online " + std::to_string(Ex.mvs.preN[1]));
     line(std::string("Logs ticked: moveset ") + (Ex.mvs.log ? "on" : "off") + ", graphics effects " + (Ex.gfx.logFx ? "on" : "off") + ", graphics frames " + (Ex.gfx.logFrames ? "on" : "off") + ", graphics setup " + (Ex.gfx.logSetup ? "on" : "off") + ", engine & FPS " + (Ex.gfx.logEng ? "on" : "off"));
     line("Engine & FPS: " + t8e::StatusLine());
@@ -97,7 +102,7 @@ static std::string DiagInfoText() {   // what is in diagnostics.txt: versions an
     line(std::string("Update check: by itself at start = ") + (Ex.ucAuto ? "ON" : "off") + ", last check in the Diagnostics section = " + (ucLast.empty() ? "not pressed" : ucLast) + ", engine search again = " + (t8e::SearchState() == 0 ? "not used" : t8e::SearchState() == 1 ? "running" : std::to_string(t8e::SearchNewlyFound().size()) + " newly found, " + std::to_string(t8e::SearchStillMissing()) + " still missing"));
     for (const std::string& l : t8e::LogRecent()) line("engine log: " + l);
     line("Matches: record " + std::to_string(Ex.mh.on) + ", keep max " + std::to_string(Ex.mh.keepMax) + ", label on " + std::to_string(Ex.mh.lab.on) + ", matches in memory " + std::to_string(mhList.size()) + ", log " + (Ex.mh.log ? "on" : "off"));
-    line(LwSummaryText());
+    line(LwSummaryText()); line(PwSummaryText()); line(SideSummaryText()); line(TileDiagText()); line(HudDiagText()); line(GcDiagText());
     line(std::string("Names under the life bars: online ") + (Ex.tt.lb[0][0].on ? "L" : "-") + (Ex.tt.lb[0][1].on ? "R" : "-") + ", offline " + (Ex.tt.lb[1][0].on ? "L" : "-") + (Ex.tt.lb[1][1].on ? "R" : "-") + "; my name pick online " + std::to_string(Ex.tt.myNamePick[0]) + " offline " + std::to_string(Ex.tt.myNamePick[1]));
     line("Tournament: first to " + std::to_string(Ex.tt.firstTo) + ", scoreboard " + std::to_string(Ex.tt.sb.on) + ", timer " + std::to_string(Ex.tt.tm.on) + ", notes " + std::to_string(Ex.tt.nt.on) + ", winner banner " + std::to_string(Ex.tt.wn.on) + ", set log " + std::to_string(Ex.tt.setLog) + ", stream files " + std::to_string(Ex.tt.obs) + ", log " + (Ex.tt.log ? "on" : "off"));
     { const ClStats cs = ClGetStats(); line("Text chat: enabled " + std::to_string(Ex.chat) + ", live chat box " + (Ex.liveChat ? "on (" + std::to_string(Ex.liveMax) + " messages, fade mode " + std::to_string(Ex.liveFade) + ")" : std::string("off")) + ", log saving " + (Ex.clOn ? "on" : "off") + ", save chats with myself " + (Ex.clSelf ? "on" : "off") + ", save console players " + (Ex.clConsole ? "on" : "off") + ", ask others not to save my messages " + (Ex.clNoSave ? "on" : "off") + ", folder " + (Ex.clDir.empty() ? "default" : "custom") + ", problems this session " + std::to_string(clErrCount.load()) + (clErrCount.load() ? " (last: " + ClErrLast() + ")" : std::string()) + ", words per player " + std::to_string(Ex.clWords) + ", players kept " + (Ex.clNoLimit ? std::string("no limit") : std::to_string(Ex.clMax)) + ", chats in memory " + std::to_string(cs.people) + " (" + std::to_string(cs.friends) + " friends), messages " + std::to_string(cs.msgs) + ", loaded " + (clLoaded.load() ? "yes" : "no") + ", files saved this session " + std::to_string(clSavedFiles) + ", log " + (Ex.clDiag ? "on" : "off"));   // counts only: no names, no message text
@@ -188,7 +193,7 @@ static void DrawDiagTestKit() {
     ImGui::Spacing();
     ImGui::TextUnformatted("Test options (experimental features)");
     ImGui::TextUnformatted("How are results recorded?"); DrawResultModeCombo("diagkit");
-    { int detect = globals::sideDetect; const char* names[] = {"Automatic (default): match info online, game memory otherwise", "Match info at the loading screen only", "Game memory only"}; ImGui::SetNextItemWidth(-1);
+    { int detect = globals::sideDetect; const char* names[] = {"Automatic (default): game memory, match info only while it is unknown", "Match info at the loading screen only", "Game memory only"}; ImGui::SetNextItemWidth(-1);
       if (ImGui::Combo("Find my side using##diagkit", &detect, names, 3)) { globals::sideDetect = detect; SaveAllSettings(); }
       Tip("The same setting as in the Voice tab. It decides which tile, camera window and scoreboard side is you. Automatic uses the match info of the loading screen during an online match (it knows which side of the screen you stand on) and the game memory otherwise. The research log prints what both methods say."); }
     { const char* sn[] = {"Only when I change a setting in the menu (default)", "Never", "Always, after every save (old behaviour)"}; ImGui::SetNextItemWidth(-1); if (ImGui::Combo("Show a notice when settings are saved##savenotice", &Ex.saveNotice, sn, 3)) SaveAllSettings();
@@ -440,6 +445,7 @@ static void DrawDiagTab() {
     ImGui::TextWrapped("Something not working? This makes one zip with the files you tick below, plus a short diagnostics.txt (versions and which options are on; no names or Steam IDs). Send that zip. Logs are only written when their log box is ticked in each chapter (MOVESETS, GRAPHICS, WINDOWS, MATCHES, TOURNAMENT, VOICE / TEXT / CAMERA): tick the ones you need, repeat the problem once, press Scan, then make the zip.");
     AlDrawBar("diagal", false);
     ImGui::Separator();
+    DrawProcWatchSection();   // "Background features: what is working" (closed until opened)
     DrawLogWatchSection();   // "Logs: what is running" (closed until opened)
     DrawDiagTestKit();
     if (ImGui::Checkbox("Log mouse and controller (to find a missing pointer or a stuck direction)", &Ex.diagInput)) SaveAllSettings(); LwHere(12, Ex.diagInput);
@@ -513,8 +519,9 @@ static void DrawDiagTab() {
 static void DrawDiagPage() {
     if (ImGui::BeginTabBar("DiagTabs")) {
         const bool upd = updateState.load() == 3;
-        if (ImGui::BeginTabItem(upd ? "Updates  *###diagupd" : "Updates###diagupd")) { DrawUpdatesPage(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem(upd ? "Updates  *###diagupd" : "Updates###diagupd", nullptr, LwTabFlag("Updates###diagupd"))) { DrawUpdatesPage(); ImGui::EndTabItem(); }
         if (LwTabItem("Diagnostics###diagdiag")) { DrawDiagTab(); ImGui::EndTabItem(); }
+        if (LwTabItem("Game check###diaggc")) { DrawGameCheckPage(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
 }

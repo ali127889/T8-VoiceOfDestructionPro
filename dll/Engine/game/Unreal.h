@@ -89,6 +89,7 @@ struct EngineGlobals {
 EngineGlobals& Globals();
 
 void* GetEngine();
+std::string NameToText(const void* fname);    // the text of an FName value stored in memory (8 bytes at the address)
 std::string GetName(const UObject* object);   // FName text, e.g. "Default__GameplayStatics"
 bool IsA(const UObject* object, const UClass* cls);
 UClass* FindClass(const std::string& name, bool warnIfMissing = true); // cached by index + FName
@@ -150,6 +151,8 @@ void SetAffectTranslucentLighting(UObject* lightComponent, bool affect);
 enum class ESlateVisibility : uint8_t { Visible, Collapsed, Hidden, HitTestInvisible, SelfHitTestInvisible };
 ESlateVisibility GetWidgetVisibility(UObject* widget);
 float GetWidgetRenderOpacity(UObject* widget);
+UObject* GetWidgetParent(UObject* widget);
+bool IsWidgetInViewport(UObject* userWidget);   // false for widgets that are not user widgets   // the panel a widget sits in (nullptr for the root of a widget tree)
 void SetWidgetRenderOpacity(UObject* widget, float opacity);
 bool IsAnyWidgetAnimationPlaying(UObject* userWidget);
 void DestroyActor(UObject* actor);

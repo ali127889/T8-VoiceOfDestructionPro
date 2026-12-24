@@ -341,7 +341,7 @@ static void ClExportThread(std::wstring path, bool readable) {
         if (readable) {
             std::string nm = c.name.empty() ? std::string("Player") : c.name; if (id == 1) nm = "Lobby chat"; else if (id == 2) nm = "Me (talking to myself)";
             out += "=== " + nm + (id > 2 ? " (" + std::to_string(id) + ")" : std::string()) + " ===\n";
-            for (const auto& m : c.msgs) out += "[" + ClStampText(m.t) + "] " + (m.mine ? std::string("Me") : (id == 1 ? (m.from.empty() ? std::string("Player") : m.from) : nm)) + ": " + (m.text == kClNoSave ? std::string("(this player does not allow their messages to be saved)") : m.text) + "\n";
+            for (const auto& m : c.msgs) out += "[" + ClStampText(m.t) + "] " + (m.mine ? std::string("Me") : (id == 1 ? (m.from.empty() ? std::string("Player") : m.from) : nm)) + ": " + (m.text == kClNoSave ? std::string("(this player asked not to have their messages saved: not kept)") : m.text) + "\n";
             out += "\n";
         } else { const std::string block = ClBuild(c); out += "#CHAT\t" + std::to_string(id) + "\t" + std::to_string(block.size()) + "\n" + block; }
         ++people; msgs += static_cast<long long>(c.msgs.size());

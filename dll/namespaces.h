@@ -167,8 +167,11 @@ struct FrameAdvantageHints {
     int cBoxMode = 0;             // the two number boxes: 0 disappear after "stays for" (default), 1 stay until the next move, 2 stay until the next move but start empty in a new match
     int cDetailMode = 0;          // the detail list: 0 carried over from the last match (default), 1 starts empty in each new match
     bool cDetail = false;         // small list of the latest moves under the numbers
-    bool cDrag = false;           // drag the numbers with the mouse while the menu is open
+    bool cDrag = true;            // drag the numbers with the mouse while the menu is open (ON by default; only does something while the menu is open and the numbers or their sample are on screen)
+    int mySideNow = -1, mySlotNow = -1;   // (not saved) my side of the screen for the boxes (Sides drop-down) and my fighter slot: the box of MY fighter is drawn on MY side
+    float rectMn[2] = {0, 0}, rectMx[2] = {0, 0}; int rectFrame = -10; bool blockDrag = false;   // (not saved) where the boxes were drawn this frame (for the side icon); a menu is open on top
     int cFont = 0;                // 0 overlay font, 1..4 extra fonts
+    int cTag = 0;                 // the small tag in the corner of each middle box: 0 'P1' / 'P2' (default), 1 'Player 1' / 'Player 2', 2 off
     bool cSame = true;            // colours like the flying numbers: the number takes the colour of its value (plus / minus), the HIGH / MID / LOW label the colour of its hit ring
     float cFill[3] = { 0.05f, 0.09f, 0.16f };   // number box (dark blue; with "colours like the flying numbers" off the blue look of the first version can be picked here)
     float cLabelFill[3] = { 0.04f, 0.07f, 0.12f }; // HIGH / MID / LOW box
@@ -179,6 +182,12 @@ struct FrameAdvantageHints {
     bool previewKeep = false;     // keep the sample in the middle until a real match starts
     bool allowOpp = false;        // online: my own frame data may be OFF, but my opponent is told they may use theirs (the Training switch for the opponent; default OFF)
     bool onlyWithOpp = true;      // online: use frame data only when the opponent uses it too (checked on the loading screen and at a rematch)
+    int when = 0;                 // where frame data is used at all: 0 online and offline (default), 1 offline only, 2 online only. It can only narrow the opponent rule above, never widen it
+    int numFx = 0, ringFx = 0, fxStrength = 100;   /* player 1 side; the player 2 side has its own: */ int numFx2 = 0, ringFx2 = 0, fxStrength2 = 100;   // effects: the number (0 rise = as before, 1 pop, 2 swoosh, 3 shake, 4 wave, 5 fall, 6 slam, 7 spiral, 8 swoosh left (2 = swoosh right), 9 bounce, 10 flicker, 11 zoom up, 12 shrink away, 13 heartbeat, 14 zigzag) and the ring (0 grow = as before, 1 pulse, 2 double, 3 shrink in, 4 burst, 5 spinning dashes, 6 shockwave, 7 triple ring, 8 glow, 9 orbiting dots, 10 flash); strength in percent
+    int throwSize = 100, throwOffX = 0, throwOffY = 0, throwOpacity = 100, throwBg = 88;   // the throw break cards: size %, place (% of the screen), opacity %, background opacity % (defaults = as before)
+    bool frontFly = true, frontThrow = true, frontBox = true;   // samples: draw in front of the menu (flying numbers / throw cards / middle boxes) while the menu is open
+    int ringShape = 0, ringShape2 = 0;   // (player 1 side / player 2 side)            // the hit ring's shape: 0 circle, 1 star, 2 heart, 3 diamond, 4 square, 5 triangle, 6 hexagon, 7 sparkle
+    int numOffX = 0, numOffY = 0; // move the flying numbers (not the ring): pixels at 1080p, + = right / down. Default 0
     HitRingSettings hitRing;
 };
 
@@ -210,7 +219,8 @@ namespace overlay {
     extern void Init(ImGuiIO& io, ImFont* font, bool hideCombatHints);
     extern bool fdPageOpen;                               // the TRAINING chapter is the one open in the menu (the centre sample is only shown then)
     extern void ClearCentre(bool detail, bool boxes);     // new match: forget the last numbers / the detail list
-    extern bool fdOnlineBlocked;                          // online and the opponent does not use frame data (set on the loading screen, never mid-match): nothing is drawn
+    void SpawnSampleNumber(int which, int side = 0, int kind = 0);   /* kind 0 = the number (and ring), 1 = only the emoji */   /* side 0 = the player 1 side effects, 1 = the player 2 side */ void SpawnSampleThrow(); extern bool throwPreviewKeep;   /* the 'sample cards' button; keep = show them again and again while the menu is open */                     // a test number in the middle of the screen (which: 0 +8 MID, 1 -13 HIGH, 2 +1 LOW)
+    extern bool fdOnlineBlocked;                          // frame data is off for this match: online and the opponent does not use it (set on the loading screen, never mid-match), or the 'where' choice says not here: nothing is drawn
     extern bool fdInFight;                                // a fight is running (set by the opponent check)
     extern unsigned long long fdPreviewUntil;             // GetTickCount64() until which the 10 s sample is shown
     extern void (*fdLogSink)(const std::string&);         // our own frame data log (null while the log is off)

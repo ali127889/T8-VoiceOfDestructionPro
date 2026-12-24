@@ -4,8 +4,7 @@
     # Optional TEKKEN 8 installation root or Polaris\Binaries\Win64 directory.
     # Leave empty to only create the ZIP. Installation overwrites packaged files.
     GameDirectory = ''
-    # $true: also make the private folder (with the full_unrestricted zip). Keep it $false in anything you publish: the public source only makes the public folder.
-    BuildPrivate = $false
+    # (BuildPrivate is no longer used: every package is always made. Leave it out.)
     MemoryAddressPath = 'config\memory_address.ini'
     ReadmePath = 'packaging\HOW-TO-INSTALL.txt'
 

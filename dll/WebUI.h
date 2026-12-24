@@ -237,10 +237,10 @@ static void DrawWebPanelBody(int slot, WebWin& s, const webwin::SlotInfo& inf, i
     if (kind == 2) {   // volume of THIS window only: speaker = mute / unmute, tall slider = level
         const float w = 44.0f;
         if (ImGui::Button(s.muted ? "Unmute" : "Mute", ImVec2(w + 20, 0))) { s.muted = !s.muted; WebSendVolume(slot, s); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to %s this window.", s.muted ? "unmute" : "mute");
+        if (ImGui::IsItemHovered()) TipShow("Click to %s this window.", s.muted ? "unmute" : "mute");
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 20);
         if (ImGui::VSliderInt("##vol", ImVec2(w, 130), &s.vol, 0, 100, "")) { if (s.vol > 0) s.muted = false; WebSendVolume(slot, s); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", progwin::IsProg(slot) ? "Volume of this program in the Windows sound mixer (the game and other windows are not changed).\nIt goes back to normal when you close this window." : "Volume of this window only (the game and other windows are not changed).\nWorks together with the page's own volume (e.g. YouTube's slider).");
+        if (ImGui::IsItemHovered()) TipShow("%s", progwin::IsProg(slot) ? "Volume of this program in the Windows sound mixer (the game and other windows are not changed).\nIt goes back to normal when you close this window." : "Volume of this window only (the game and other windows are not changed).\nWorks together with the page's own volume (e.g. YouTube's slider).");
         ImGui::Text("   %d%%", s.muted ? 0 : s.vol);
         return;
     }
@@ -250,7 +250,7 @@ static void DrawWebPanelBody(int slot, WebWin& s, const webwin::SlotInfo& inf, i
         ImGui::BeginDisabled(locked);
         if (ImGui::Checkbox("View only", &vo)) s.viewOnly = vo;
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s%s", kProgViewOnlyInfo, progwin::IsStoreApp(slot) ? "\n\nThis program is a Windows Store app (Calculator, Settings...): these ignore forwarded mouse and keyboard, so unticking has no effect on it." : "");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("%s%s", kProgViewOnlyInfo, progwin::IsStoreApp(slot) ? "\n\nThis program is a Windows Store app (Calculator, Settings...): these ignore forwarded mouse and keyboard, so unticking has no effect on it." : "");
         if (locked) ImGui::TextDisabled(Ex.webProgMode == 0 ? "Locked ON by the Programs mode (WINDOWS page)." : "Locked OFF by the Programs mode (WINDOWS page).");
         ImGui::Separator();
     } else {
@@ -261,21 +261,21 @@ static void DrawWebPanelBody(int slot, WebWin& s, const webwin::SlotInfo& inf, i
     if (ImGui::Button("+##z", ImVec2(28, 0))) { s.zoom = (std::min)(500, s.zoom + 10); zc = true; } ImGui::SameLine();
     if (ImGui::Button("100%##z", ImVec2(0, 0))) { s.zoom = 100; zc = true; }
     if (zc) { webwin::Command c; c.type = webwin::Cmd::Zoom; c.slot = slot; c.a = s.zoom; webwin::Push(c); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make the page bigger or smaller (this window only).");
+    if (ImGui::IsItemHovered()) TipShow("Make the page bigger or smaller (this window only).");
     ImGui::Separator();
     }
     bool ch = false;
-    ch |= ImGui::Checkbox("Block game keys/mouse over window", &Ex.webHoverKeys); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. While the pointer is on a window the game gets no keyboard or mouse.");
-    ch |= ImGui::Checkbox("Ctrl shortcuts (copy/paste...)", &Ex.webKeys); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. Ctrl+C/V/X/A/Z/Y work in the page you clicked.");
-    ch |= ImGui::Checkbox("Resize from edges (menu closed)", &Ex.webResize); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. Drag an edge or corner of a window to resize it.");
-    ch |= ImGui::Checkbox("Toolbar when menu is closed", &Ex.webBar); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. Shows this toolbar while the pointer is on a window.");
+    ch |= ImGui::Checkbox("Block game keys/mouse over window", &Ex.webHoverKeys); if (ImGui::IsItemHovered()) TipShow("Default ON. While the pointer is on a window the game gets no keyboard or mouse.");
+    ch |= ImGui::Checkbox("Ctrl shortcuts (copy/paste...)", &Ex.webKeys); if (ImGui::IsItemHovered()) TipShow("Default ON. Ctrl+C/V/X/A/Z/Y work in the page you clicked.");
+    ch |= ImGui::Checkbox("Resize from edges (menu closed)", &Ex.webResize); if (ImGui::IsItemHovered()) TipShow("Default ON. Drag an edge or corner of a window to resize it.");
+    ch |= ImGui::Checkbox("Toolbar when menu is closed", &Ex.webBar); if (ImGui::IsItemHovered()) TipShow("Default ON. Shows this toolbar while the pointer is on a window.");
     if (ch) SaveAllSettings();
     ImGui::Separator();
-    ImGui::TextUnformatted("Where windows sit (menu closed)"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kWebLayerInfo);
-    for (int i = 0; i < 3; i++) { if (ImGui::RadioButton(kWebLayerShort[i], Ex.webLayer == i)) { Ex.webLayer = i; SaveAllSettings(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kWebLayerInfo); }
-    if (ImGui::SmallButton("Reset position##lay")) { Ex.webLayer = 0; SaveAllSettings(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to Background (default).");
+    ImGui::TextUnformatted("Where windows sit (menu closed)"); if (ImGui::IsItemHovered()) TipShow("%s", kWebLayerInfo);
+    for (int i = 0; i < 3; i++) { if (ImGui::RadioButton(kWebLayerShort[i], Ex.webLayer == i)) { Ex.webLayer = i; SaveAllSettings(); } if (ImGui::IsItemHovered()) TipShow("%s", kWebLayerInfo); }
+    if (ImGui::SmallButton("Reset position##lay")) { Ex.webLayer = 0; SaveAllSettings(); } if (ImGui::IsItemHovered()) TipShow("Back to Background (default).");
     ImGui::Separator();
-    if (ImGui::Button("Reset all options here##gear")) { WebResetGear(); s.zoom = 100; if (progwin::IsProg(slot)) s.viewOnly = true; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts everything in this gear panel back to its default:\nzoom 100%%, Background, and the four tickboxes ON.");
+    if (ImGui::Button("Reset all options here##gear")) { WebResetGear(); s.zoom = 100; if (progwin::IsProg(slot)) s.viewOnly = true; } if (ImGui::IsItemHovered()) TipShow("Puts everything in this gear panel back to its default:\nzoom 100%%, Background, and the four tickboxes ON.");
     ImGui::TextDisabled("More options: Browser Windows tab.");
     (void)inf;
 }
@@ -287,20 +287,20 @@ static void DrawWebToolbar(int slot, WebWin& s, const webwin::SlotInfo& inf, con
     const bool dragging = !s.pinned && ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 0.0f);
     if (moved) { s.barDrag = ImGui::IsItemActive(); if (dragging) *moved = ImVec2(io.MouseDelta.x, io.MouseDelta.y); }
     else if (dragging) { const ImVec2 p = ImGui::GetWindowPos(); ImGui::SetWindowPos(ImVec2(p.x + io.MouseDelta.x, p.y + io.MouseDelta.y)); s.wasDragging = true; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip(moved ? "Hold and drag to move this window.\nTo resize it, open the menu and drag its corner." : "Hold and drag to move this window.\nDrag the bottom-right corner or the edges to resize (the shape stays the same).");
+    if (ImGui::IsItemHovered()) TipShow(moved ? "Hold and drag to move this window.\nTo resize it, open the menu and drag its corner." : "Hold and drag to move this window.\nDrag the bottom-right corner or the edges to resize (the shape stays the same).");
     ImGui::SameLine();
     if (s.pinned) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.45f, 0.85f, 1.0f));
     ImGui::Button(s.pinned ? "Pinned" : "Pin", ImVec2(0, bh)); if (ImGui::IsItemActivated()) s.pinned = !s.pinned;
     if (s.pinned) ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip(s.pinned ? "Pinned: this window cannot be moved or resized.\nClick to unpin." : "Click to pin this window: it can no longer be moved or resized by accident.");
+    if (ImGui::IsItemHovered()) TipShow(s.pinned ? "Pinned: this window cannot be moved or resized.\nClick to unpin." : "Click to pin this window: it can no longer be moved or resized by accident.");
     const ImVec2 sq(bh, bh); const bool prog = progwin::IsProg(slot);
     if (!prog) {
     ImGui::SameLine(); ImGui::Button("<", sq); if (ImGui::IsItemActivated()) { webwin::Command c; c.type = webwin::Cmd::Back; c.slot = slot; webwin::Push(c); }   // buttons act on the press, not the release: snappier
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back");
+    if (ImGui::IsItemHovered()) TipShow("Back");
     ImGui::SameLine(); ImGui::Button(">", sq); if (ImGui::IsItemActivated()) { webwin::Command c; c.type = webwin::Cmd::Forward; c.slot = slot; webwin::Push(c); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forward");
+    if (ImGui::IsItemHovered()) TipShow("Forward");
     ImGui::SameLine(); ImGui::Button("R", sq); if (ImGui::IsItemActivated()) { webwin::Command c; c.type = webwin::Cmd::Reload; c.slot = slot; webwin::Push(c); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reload the page");
+    if (ImGui::IsItemHovered()) TipShow("Reload the page");
     }
     ImGui::SameLine();
     const float closeW = bh + kWebPad, qW = 124.0f, ibW = (bh + kWebPad) * 2 + 56.0f;
@@ -308,7 +308,7 @@ static void DrawWebToolbar(int slot, WebWin& s, const webwin::SlotInfo& inf, con
     if (prog) {   // a program window: the name instead of the address box (read only)
         char pt[640]; snprintf(pt, sizeof pt, "%s%s", ProgViewOnly(s) ? "[view only] " : "[interactive] ", inf.title.c_str());
         ImGui::InputText("##addr", pt, sizeof pt, ImGuiInputTextFlags_ReadOnly);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A program from your PC, shown as a picture.\n%s", ProgViewOnly(s) ? "View only: nothing you click here reaches the program." : "Interactive: clicks and keys are passed to the program (only works with programs that accept input this way).");
+        if (ImGui::IsItemHovered()) TipShow("A program from your PC, shown as a picture.\n%s", ProgViewOnly(s) ? "View only: nothing you click here reaches the program." : "Interactive: clicks and keys are passed to the program (only works with programs that accept input this way).");
         s.addrActive = false;
     } else {
     if (!ImGui::IsAnyItemActive()) strncpy_s(s.addr, inf.url.c_str(), _TRUNCATE);
@@ -320,7 +320,7 @@ static void DrawWebToolbar(int slot, WebWin& s, const webwin::SlotInfo& inf, con
     ImGui::SameLine();
     if (prog && !ProgViewOnly(s) && progwin::IsStoreApp(slot)) {   // caution: a Windows Store app ignores forwarded input
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.2f, 1.0f)); ImGui::TextUnformatted("(!)"); ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Caution: this is a Windows Store app (Calculator, Settings...).\nThese ignore forwarded mouse and keyboard, so it stays view only.");
+        if (ImGui::IsItemHovered()) TipShow("Caution: this is a Windows Store app (Calculator, Settings...).\nThese ignore forwarded mouse and keyboard, so it stays view only.");
         ImGui::SameLine();
     }
     for (int k = 2; k <= 3; k++) {
@@ -330,7 +330,7 @@ static void DrawWebToolbar(int slot, WebWin& s, const webwin::SlotInfo& inf, con
         WebIcon(ra, rb, k == 2 ? 1 : 2, s.muted, s.vol);
         s.btnX[k - 1] = ra.x;
         if (ImGui::IsItemActivated()) { if (moved) s.panel = s.panel == k ? 0 : k; else ImGui::OpenPopup(k == 2 ? "##pvol" : "##pgear"); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip(k == 2 ? "Volume / mute for this window" : "Options (zoom and more)");
+        if (ImGui::IsItemHovered()) TipShow(k == 2 ? "Volume / mute for this window" : "Options (zoom and more)");
         if (!moved && ImGui::BeginPopup(k == 2 ? "##pvol" : "##pgear")) { DrawWebPanelBody(slot, s, inf, k); ImGui::EndPopup(); }
     }
     ImGui::SameLine();
@@ -342,9 +342,9 @@ static void DrawWebToolbar(int slot, WebWin& s, const webwin::SlotInfo& inf, con
         ImGui::SetNextItemWidth(qW);
         if (ImGui::BeginCombo("##q", qLabel)) { DrawWebQualityList(slot, s, true); ImGui::EndCombo(); }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Quality of this window only: %dx%d at up to %d fps.\nLower = smoother game.", inf.resW, inf.resH, inf.fps);
+    if (ImGui::IsItemHovered()) TipShow("Quality of this window only: %dx%d at up to %d fps.\nLower = smoother game.", inf.resW, inf.resH, inf.fps);
     ImGui::SameLine(); if (ImGui::Button("X", ImVec2(bh, bh))) closeNow = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Close this window");
+    if (ImGui::IsItemHovered()) TipShow("Close this window");
 }
 static bool webForgetAsk = false; static int webForgetTemp = -1;
 static void WebProgNote(ImDrawList* dl, ImVec2 a, ImVec2 b, const std::string& note) {   // a short message over a program's picture (black picture, minimised, window closed ...)
@@ -565,22 +565,22 @@ static void ProgFinishedPick() {   // the file chooser of "Browse for a program"
 static void DrawProgramsDropdown() {   // right of the site list
     ImGui::SetNextItemWidth(260);
     const bool open = ImGui::BeginCombo("##prog", "Choose a program...", ImGuiComboFlags_HeightLarge);
-    if (!open && ImGui::IsItemHovered()) ImGui::SetTooltip("Show a program from your PC in a window on top of the game.\nOnly a picture of the program is shown: the program is not changed and nothing leaves your PC.\n'Running now' = windows open on your desktop (press Scan to refresh), 'Installed' = programs from your Start Menu, or Browse for any .exe.\nIf you stream or record the game with the overlay, viewers see these windows too.");
+    if (!open && ImGui::IsItemHovered()) TipShow("Show a program from your PC in a window on top of the game.\nOnly a picture of the program is shown: the program is not changed and nothing leaves your PC.\n'Running now' = windows open on your desktop (press Scan to refresh), 'Installed' = programs from your Start Menu, or Browse for any .exe.\nIf you stream or record the game with the overlay, viewers see these windows too.");
     if (!open) return;
     if (ImGui::IsWindowAppearing()) { progwin::ScanRunning(); if (progwin::installedState.load() == 0) progwin::ScanInstalled(); }
     ImGui::TextUnformatted("Running now"); ImGui::SameLine();
     if (ImGui::SmallButton("Scan##progscan")) progwin::ScanRunning();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Looks at the windows that are open on your desktop right now (takes a moment, nothing else is searched).");
+    if (ImGui::IsItemHovered()) TipShow("Looks at the windows that are open on your desktop right now (takes a moment, nothing else is searched).");
     if (progwin::running.empty()) ImGui::TextDisabled("No program windows found. Open one on your desktop, then press Scan.");
     for (size_t i = 0; i < progwin::running.size(); ++i) {
         const auto& r = progwin::running[i]; char label[400]; snprintf(label, sizeof label, "%s  -  %s%s##run%zu", r.exeName.empty() ? "(program)" : r.exeName.c_str(), r.title.c_str(), r.minimized ? "  (minimised: restore it first)" : "", i);
         if (ImGui::Selectable(label)) ProgOpenRunning(r);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show this program's window here.");
+        if (ImGui::IsItemHovered()) TipShow("Show this program's window here.");
     }
     ImGui::Separator();
     ImGui::TextUnformatted("Installed (Start Menu)"); ImGui::SameLine();
     if (ImGui::SmallButton("Refresh##proginst")) progwin::ScanInstalled();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reads the shortcuts of your Start Menu again.");
+    if (ImGui::IsItemHovered()) TipShow("Reads the shortcuts of your Start Menu again.");
     ImGui::SetNextItemWidth(-1); ImGui::InputTextWithHint("##progfilter", "Search installed programs...", progSearch, sizeof progSearch);
     if (progwin::installedState.load() == 1) ImGui::TextDisabled("Looking...");
     {
@@ -589,24 +589,24 @@ static void DrawProgramsDropdown() {   // right of the site list
             const auto& it = progwin::installed[i]; if (!ProgContains(it.name, progSearch)) continue; any = true;
             char label[300]; snprintf(label, sizeof label, "%s##inst%zu", it.name.c_str(), i);
             if (ImGui::Selectable(label)) { const std::wstring lnk = it.lnk; const std::string nm = it.name; ProgLaunch(lnk, nm); progSearch[0] = 0; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Starts the program, then shows its window here.");
+            if (ImGui::IsItemHovered()) TipShow("Starts the program, then shows its window here.");
         }
         if (!any && progwin::installedState.load() != 1) ImGui::TextDisabled("Nothing found in the Start Menu list.");
     }
     ImGui::Separator();
     if (ImGui::Button("Browse for a program (.exe)...##progbrowse") && pickState.load() != 1) { PickAsync(13, std::wstring()); ImGui::CloseCurrentPopup(); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick any program file on your PC: it is started and its window is shown here.");
+    if (ImGui::IsItemHovered()) TipShow("Pick any program file on your PC: it is started and its window is shown here.");
     ImGui::EndCombo();
 }
 static void DrawProgramsMode() {
     ImGui::SetNextItemWidth(ImGui::CalcTextSize(kProgModeNames[1]).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight() + 8);
     if (ImGui::BeginCombo("Programs: mouse and keyboard##progmode", kProgModeNames[std::clamp(Ex.webProgMode, 0, 2)])) {
-        for (int m = 0; m < 3; ++m) { if (ImGui::Selectable(kProgModeNames[m], Ex.webProgMode == m)) { Ex.webProgMode = m; SaveAllSettings(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kProgModeInfo[m]); }
+        for (int m = 0; m < 3; ++m) { if (ImGui::Selectable(kProgModeNames[m], Ex.webProgMode == m)) { Ex.webProgMode = m; SaveAllSettings(); } if (ImGui::IsItemHovered()) TipShow("%s", kProgModeInfo[m]); }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Whether program windows (the dropdown above) only show a picture or also pass your mouse and keyboard to the program.\n%s", kProgModeInfo[std::clamp(Ex.webProgMode, 0, 2)]);
+    if (ImGui::IsItemHovered()) TipShow("Whether program windows (the dropdown above) only show a picture or also pass your mouse and keyboard to the program.\n%s", kProgModeInfo[std::clamp(Ex.webProgMode, 0, 2)]);
     ImGui::SameLine(); if (ImGui::SmallButton("Reset##progmode")) { Ex.webProgMode = 1; SaveAllSettings(); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to 'Each window decides'.");
+    if (ImGui::IsItemHovered()) TipShow("Back to 'Each window decides'.");
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("Programs shown here are part of the overlay picture: if you stream or record the game with the overlay, viewers see them too. Some programs (games, video players, some browsers) cannot be copied this way and show black.");
     ImGui::PopStyleColor();
@@ -655,18 +655,18 @@ static void DrawWebLogBox() {
     ImGui::BeginDisabled(picking);
     if (ImGui::Button("Choose folder...##weblog")) PickAsync(12, WebLogDir().wstring());
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose the folder the log file is written to.");
+    if (ImGui::IsItemHovered()) TipShow("Choose the folder the log file is written to.");
     ImGui::SameLine();
     ImGui::BeginDisabled(Ex.webLogDir.empty());
     if (ImGui::Button("Use default folder##weblog")) { Ex.webLogDir.clear(); SaveAllSettings(); webLogStatus = "The log file is back next to the settings."; }
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts the log file back next to your settings file.");
+    if (ImGui::IsItemHovered()) TipShow("Puts the log file back next to your settings file.");
     ImGui::SameLine();
     if (ImGui::Button("Open folder##weblog")) { std::error_code ec; std::filesystem::create_directories(WebLogDir(), ec); const auto d = WebLogDir().wstring(); if (!d.empty()) ShellExecuteW(nullptr, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Opens the folder in Windows Explorer.");
+    if (ImGui::IsItemHovered()) TipShow("Opens the folder in Windows Explorer.");
     ImGui::SameLine();
     if (ImGui::Button("Delete log##weblog")) { std::error_code ec; std::filesystem::remove(file, ec); webLogStatus = "Log file deleted."; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Deletes the log file. It is created again while the tickbox is on.");
+    if (ImGui::IsItemHovered()) TipShow("Deletes the log file. It is created again while the tickbox is on.");
     if (!webLogStatus.empty()) ImGui::TextDisabled("%s", webLogStatus.c_str());
 }
 static void DrawWebSetupHelp() {
@@ -746,7 +746,7 @@ static void WebAutoStartTick() {   // once, a few seconds after the game loaded 
 
 static bool WebCheck(const char* label, bool& v, const char* tip) {
     const bool ch = ImGui::Checkbox(label, &v); if (ch) SaveAllSettings();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+    if (ImGui::IsItemHovered()) TipShow("%s", tip);
     return ch;
 }
 static int WebCountKind(bool prog) { int n = 0; for (int i = 0; i < webwin::kMax; ++i) if (webwin::Info(i).open && progwin::IsProg(i) == prog) ++n; return n; }
@@ -757,7 +757,7 @@ static void DrawMaxWindowsCombo(const char* label, int& value, const char* tip) 
         for (int n = 2; n <= 16; n += 2) { char l[24]; snprintf(l, sizeof l, "%d windows", n); if (ImGui::Selectable(l, value == n)) { value = n; SaveAllSettings(); } }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+    if (ImGui::IsItemHovered()) TipShow("%s", tip);
 }
 static void DrawOpenWindowItem(int slot) {   // one line block per open window (website or program), with its quality and a close button
     const auto inf = webwin::Info(slot); if (!inf.open) return;
@@ -768,7 +768,7 @@ static void DrawOpenWindowItem(int slot) {   // one line block per open window (
     ImGui::TextDisabled("%dx%d, up to %d fps", inf.resW, inf.resH, inf.fps);
     if (inf.status == 2) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "%s", inf.error.c_str()); else if (!inf.stage.empty() && inf.stage != "Showing") ImGui::TextDisabled("%s", inf.stage.c_str());
     if (inf.shownFps > 0) { ImGui::SameLine(); ImGui::TextDisabled("(showing %.0f fps, %.0f ms per picture)", inf.shownFps, inf.capMs); }
-    if (prog && Ex.webProgMode == 1) { bool vo = s.viewOnly; if (ImGui::Checkbox("View only", &vo)) s.viewOnly = vo; if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kProgViewOnlyInfo); }
+    if (prog && Ex.webProgMode == 1) { bool vo = s.viewOnly; if (ImGui::Checkbox("View only", &vo)) s.viewOnly = vo; if (ImGui::IsItemHovered()) TipShow("%s", kProgViewOnlyInfo); }
     if (WebQualityPicker(s.resIdx, s.fps)) WebApplyQuality(slot);
     if (ImGui::Button("Close this window")) WebCloseWin(slot);
     ImGui::PopID(); ImGui::Separator();
@@ -779,7 +779,7 @@ static void DrawWindowsPage() {
     if (ImGui::BeginTabItem("Websites & Programs")) {
         if (!webwin::Available() || !webwin::RuntimeInstalled() || webwin::installState.load() >= 1) { DrawWebSetupBanner(); ImGui::Separator(); }
         if (ImGui::CollapsingHeader("ALL WINDOWS  -  mouse, keyboard and toolbar (websites and programs)", ImGuiTreeNodeFlags_DefaultOpen)) {
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("These options apply to every window you open, website or program:\nhow the game is kept from clicks under a window, using windows while the menu is closed, the toolbar and resizing.");
+            if (ImGui::IsItemHovered()) TipShow("These options apply to every window you open, website or program:\nhow the game is kept from clicks under a window, using windows while the menu is closed, the toolbar and resizing.");
             ImGui::Spacing();
             ImGui::Spacing();
             WebCheck("Stop game clicks / keys under a window (menu closed)", Ex.webHoverKeys, "Default ON. With the menu closed, whatever part of the game screen a browser window (or its toolbar) covers cannot be clicked, scrolled or typed into: the game does not see your mouse or keyboard while your pointer is on the window.\nMove the pointer off the window and the game gets everything back straight away. The rest of the game is never blocked.\n(The top-right box 'Block game keyboard + mouse' is different: that one is for when the overlay menu itself is open.)");
@@ -796,7 +796,7 @@ static void DrawWindowsPage() {
                 ImGui::EndCombo();
             }
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How long the toolbar stays after the pointer leaves the window.\nDefault: Instantly (it is gone as soon as you move back to the game).");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("How long the toolbar stays after the pointer leaves the window.\nDefault: Instantly (it is gone as soon as you move back to the game).");
             ImGui::SameLine(); ImGui::TextUnformatted("Toolbar stays visible after leaving");
             ImGui::Spacing();
             WebCheck("Allow resizing a window when the overlay is closed", Ex.webResize, "Default ON. With the menu closed, point at a window and drag any edge or corner to resize it (the shape stays the same; the toolbar shows while you do). The top edge is the toolbar's top.\nOFF: windows can only be resized from the menu.");
@@ -812,10 +812,10 @@ static void DrawWindowsPage() {
             ImGui::Spacing();
             ImGui::Separator();
             if (ImGui::Button("Reset these options to defaults##rtall")) { Ex.webHoverKeys = true; Ex.webHoverPads = false; Ex.webLive = true; Ex.webKeys = true; Ex.webKeyPreset = 3; Ex.webBar = true; Ex.webBarHold = 0; Ex.webResize = true; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts the options of this section back to their defaults. Open windows stay open.");
-        } else if (ImGui::IsItemHovered()) ImGui::SetTooltip("Options that apply to every window, website or program:\nblocking the game's mouse / keyboard under a window, using windows while the menu is closed, the toolbar and resizing.\nClick to open.");
+            if (ImGui::IsItemHovered()) TipShow("Puts the options of this section back to their defaults. Open windows stay open.");
+        } else if (ImGui::IsItemHovered()) TipShow("Options that apply to every window, website or program:\nblocking the game's mouse / keyboard under a window, using windows while the menu is closed, the toolbar and resizing.\nClick to open.");
         if (ImGui::CollapsingHeader("WEBSITE WINDOWS  -  web pages (YouTube, Twitch, any site)")) {
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Web pages shown in windows on top of the game (needs Microsoft's free WebView2 component).");
+            if (ImGui::IsItemHovered()) TipShow("Web pages shown in windows on top of the game (needs Microsoft's free WebView2 component).");
             ImGui::Spacing();
         ImGui::TextWrapped("Open up to %d web pages on top of the game. Move and resize them while this menu is open.", (std::min)(Ex.webMax, webwin::kMax));
             ImGui::Spacing();
@@ -836,7 +836,7 @@ static void DrawWindowsPage() {
             if (!any) ImGui::TextDisabled("No site matches. Type an address below instead.");
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick a site from the list. Type a few letters to search it.");
+        if (ImGui::IsItemHovered()) TipShow("Pick a site from the list. Type a few letters to search it.");
         ImGui::SetNextItemWidth(320);
         const bool enter = ImGui::InputTextWithHint("##customurl", "or type any address, e.g. twitch.tv/name", webCustomUrl, sizeof webCustomUrl, ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
@@ -845,7 +845,7 @@ static void DrawWindowsPage() {
         WebCheck("Remember my logins on all websites", Ex.webLogin, "Default ON. You stay signed in to YouTube, Google and any other site, also after you restart the game. The logins are kept only on this PC, in the mod's \"webview2\" folder (next to the settings); the mod never sees or sends them.\nOFF: new windows are private: nothing is saved and you sign in again every time. Applies to windows opened after you change it.");
         ImGui::SameLine();
         if (ImGui::Button("Forget all logins...")) webForgetAsk = true;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Signs you out of every website and deletes the saved site data (cookies, site storage, autofill) of the browser windows.\nAsks you to confirm first. Windows that are already open keep showing their page until you reload them.");
+        if (ImGui::IsItemHovered()) TipShow("Signs you out of every website and deletes the saved site data (cookies, site storage, autofill) of the browser windows.\nAsks you to confirm first. Windows that are already open keep showing their page until you reload them.");
         if (const int cs = webwin::clearState.load(); cs == 1) ImGui::TextDisabled("Forgetting logins...");
         else if (cs == 2) ImGui::TextColored(ImVec4(0.5f, 1, 0.5f, 1), "All logins forgotten. Reload open windows (R) to see it.");
         else if (cs == 3) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Could not forget the logins. Open a window and try again.");
@@ -876,7 +876,7 @@ static void DrawWindowsPage() {
         }
             ImGui::Spacing();
             if (ImGui::Button("Reset the website options to defaults##rt1")) { Ex.webMax = 8; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to 8 website windows at most. Open windows stay open.");
+            if (ImGui::IsItemHovered()) TipShow("Back to 8 website windows at most. Open windows stay open.");
         }   // end of WEBSITE WINDOWS
         if (ImGui::CollapsingHeader("PROGRAM WINDOWS  -  programs from your PC (Notepad, a tracker, a chat app...)")) {
             ImGui::Spacing();
@@ -894,11 +894,11 @@ static void DrawWindowsPage() {
             }
             ImGui::Spacing();
             if (ImGui::Button("Reset the program options to defaults##rtp")) { Ex.webProgMode = 1; Ex.progMax = 8; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mouse and keyboard mode back to 'Each window decides', and 8 windows at most. Open windows stay open.");
+            if (ImGui::IsItemHovered()) TipShow("Mouse and keyboard mode back to 'Each window decides', and 8 windows at most. Open windows stay open.");
         }   // end of PROGRAM WINDOWS
         ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
         if (ImGui::Button("Reset this tab to defaults##rttab")) { Ex.webHoverKeys = true; Ex.webHoverPads = false; Ex.webLive = true; Ex.webKeys = true; Ex.webKeyPreset = 3; Ex.webBar = true; Ex.webBarHold = 0; Ex.webResize = true; Ex.webMax = 8; Ex.progMax = 8; Ex.webProgMode = 1; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts everything on this tab back to its defaults: the all-windows options, 8 website windows, 8 program windows and 'Each window decides'.\nOpen windows stay open; your saved logins are kept.");
+        if (ImGui::IsItemHovered()) TipShow("Puts everything on this tab back to its defaults: the all-windows options, 8 website windows, 8 program windows and 'Each window decides'.\nOpen windows stay open; your saved logins are kept.");
         ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("Quality & Layout")) {
@@ -913,21 +913,21 @@ static void DrawWindowsPage() {
                 for (int n = 0; n < 3; n++) if (ImGui::Selectable(kWebLayerShort[n], Ex.webLayer == n)) { Ex.webLayer = n; SaveAllSettings(); }
                 ImGui::EndCombo();
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kWebLayerInfo);
+            if (ImGui::IsItemHovered()) TipShow("%s", kWebLayerInfo);
             ImGui::SameLine(); if (ImGui::SmallButton("Reset##weblayer")) { Ex.webLayer = 0; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to Background (default).");
+            if (ImGui::IsItemHovered()) TipShow("Back to Background (default).");
         }
         int dw, dh; WebDesktopRes(dw, dh);
         ImGui::TextDisabled("Your desktop resolution: %d x %d (\"Desktop resolution\" uses it, never above 4K).", dw, dh);
         ImGui::Spacing();
         ImGui::SetNextItemWidth(260);
         if (ImGui::SliderInt("Window width on screen (%)", &Ex.webSizePct, 10, 45)) SaveAllSettings();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How wide a new window is, as a part of the screen. The page itself keeps its own resolution (quality above); this is only the size you see.\nAlways kept under half the screen.");
+        if (ImGui::IsItemHovered()) TipShow("How wide a new window is, as a part of the screen. The page itself keeps its own resolution (quality above); this is only the size you see.\nAlways kept under half the screen.");
         WebCheck("Remember where I drag the windows", Ex.webRemember, "Default OFF. When ON, the position and size of each window (window 1, 2, 3, 4) is remembered and used the next time that window opens.\nWhen OFF, windows always open bottom left / bottom right / stacked.");
         if (ImGui::Button("Forget remembered positions")) { Ex.webPos.clear(); SaveAllSettings(); }
         ImGui::Spacing(); ImGui::Separator();
         if (ImGui::Button("Reset this tab to defaults##rt2")) { Ex.webRes = 2; Ex.webFps = 30; Ex.webSizePct = 22; Ex.webLayer = 0; Ex.webRemember = false; Ex.webPos.clear(); SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("1080p, 30 fps, window width 22%%, positions not remembered. Open windows stay open.");
+        if (ImGui::IsItemHovered()) TipShow("1080p, 30 fps, window width 22%%, positions not remembered. Open windows stay open.");
         ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("Layouts & Hotkey")) {
@@ -938,7 +938,7 @@ static void DrawWindowsPage() {
         ImGui::BeginDisabled(webwin::OpenCount() == 0 || !webLayoutNameBuf[0]);
         if (ImGui::Button("Save open windows as layout")) { if (WebSaveCurrentAsLayout(webLayoutNameBuf)) { Ex.webLayout = webLayoutNameBuf; SaveAllSettings(); webLayoutNameBuf[0] = 0; } }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Needs at least one open window and a name. A layout with the same name is replaced.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Needs at least one open window and a name. A layout with the same name is replaced.");
         ImGui::Spacing();
         ImGui::SetNextItemWidth(300);
         if (ImGui::BeginCombo("Chosen layout", Ex.webLayout.empty() ? "(none)" : Ex.webLayout.c_str())) {
@@ -958,7 +958,7 @@ static void DrawWindowsPage() {
         ImGui::TextDisabled("Layouts are stored in web_layouts.txt next to the mod's settings.");
         ImGui::Spacing(); ImGui::Separator();
         if (ImGui::Button("Reset this tab to defaults##rt3")) { Ex.webKey = 0; Ex.webAutoStart = false; Ex.webLayout.clear(); SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Removes the hotkey, turns off start-with-game and un-chooses the layout. Your saved layouts are kept.");
+        if (ImGui::IsItemHovered()) TipShow("Removes the hotkey, turns off start-with-game and un-chooses the layout. Your saved layouts are kept.");
         ImGui::EndTabItem();
     }
     if (LwTabItem("Setup & Help")) {
@@ -971,7 +971,7 @@ static void DrawWindowsPage() {
         ImGui::TextWrapped("If the game stutters: choose a lower quality for the windows, or close some. Pictures are only made while a window is visible.");
         ImGui::Spacing(); ImGui::Separator();
         if (ImGui::Button("Reset this tab to defaults##rt4")) { Ex.webLog = false; Ex.webLogDir.clear(); SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turns the log off and puts its folder back next to the settings. The log file itself is kept.");
+        if (ImGui::IsItemHovered()) TipShow("Turns the log off and puts its folder back next to the settings. The log file itself is kept.");
         ImGui::EndTabItem();
     }
     ImGui::EndTabBar();

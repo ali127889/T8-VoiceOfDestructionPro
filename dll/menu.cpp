@@ -15,9 +15,19 @@
 #include <fstream>
 #include <string>
 #include <windows.h>
-#include <shlobj.h> // для SHGetFolderPath
+#include <shlobj.h>
+#include "Emoji.h"
+#include "HitFxCore.h" // для SHGetFolderPath
+#include "VfxCore.h"
 #include <mmsystem.h>
 #include <commdlg.h>
+#include <wincodec.h>            // the user's own hit effect pictures are decoded by Windows itself
+#include <condition_variable>
+#include <chrono>
+#include <thread>
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "comdlg32.lib")
 #include "VoiceChat/CamShare.h"
 #include "imgui/imgui_internal.h"   // table internals: detect a manual column resize, set a column width
 #include "CamEngine.h"
@@ -41,8 +51,12 @@
 #include <cmath>
 #include <atomic>
 #include <deque>
+#include <condition_variable>
+#include <chrono>
+#include <mutex>
 #include <set>
 #include <map>
+#include <random>
 #include <functional>
 #include <filesystem>
 #include <fstream>
@@ -58,6 +72,8 @@
 #include <cwctype>
 
 namespace menu {
+#include "TipCore.h"   // hover tips (wrapped) and the "?" panel for long ones: used by every part of the overlay
+#include "PopCore.h"   // which on-screen messages are shown (the user can hide a whole group)
 static void HotkeyRow(const char* label, int id, int* key, const char* tip);   // defined in ExtrasUI.h
     bool isOpen = false;
     bool closeAllPopups = false;   // set when the overlay is closed with the menu key; the next frame closes every pop-up window
@@ -128,6 +144,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
     static void Notify(const char* title, const char* detail, double duration = 4.5,
         std::shared_ptr<const VoiceChat::Avatar> avatar = {}, bool voice = false, int microphone = -1) {
         if (!ImGui::GetCurrentContext()) return;
+        if (!PopAllowed(title, voice, microphone)) return;   // the user hid this kind of message (problems are never hidden)
         for (auto& item : notifications) {
             if (item.title == title && item.detail == detail) {
                 item.refreshed = NotificationTime();
@@ -359,6 +376,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         kv::userSettings->SetKey(key, value, section);
     }
 #include "ExtrasState.h"
+#include "SideCore.h"   // which side of the screen each overlay puts MY piece on (Auto / left / right)
 #include "LogWatchCore.h"   // the yellow "log running" dots and "Go there" helpers (used by the audio section below; no std headers inside)
 
     // Сохранение всех настроек в INI файл
@@ -463,6 +481,16 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         }
         // Секция [FrameAdvantageHints]
         setKey("FrameAdvantageHints", "enabled", frameAdvantageHints.enabled ? "true" : "false");
+        setKey("FrameAdvantageHints", "when", std::to_string(frameAdvantageHints.when));
+        { const auto& q = frameAdvantageHints; const auto b = [](bool v) { return v ? "true" : "false"; }; const auto t = [](int v) { return std::to_string(v); };
+          setKey("FrameAdvantageHints", "frontFly", b(q.frontFly)); setKey("FrameAdvantageHints", "frontThrow", b(q.frontThrow)); setKey("FrameAdvantageHints", "frontBox", b(q.frontBox)); setKey("FrameAdvantageHints", "ringShape", t(q.ringShape)); setKey("FrameAdvantageHints", "ringShape2", t(q.ringShape2));
+        }
+        hitfx::SaveTo([&](const std::string& k, const std::string& v) { setKey("HitEffects", k, v); });
+        vfx::SaveTo([&](const std::string& k, const std::string& v) { setKey("HitEffects", k, v); });
+        setKey("FrameAdvantageHints", "numOffX", std::to_string(frameAdvantageHints.numOffX)); setKey("FrameAdvantageHints", "numOffY", std::to_string(frameAdvantageHints.numOffY));
+        setKey("FrameAdvantageHints", "numFx", std::to_string(frameAdvantageHints.numFx)); setKey("FrameAdvantageHints", "ringFx", std::to_string(frameAdvantageHints.ringFx)); setKey("FrameAdvantageHints", "fxStrength", std::to_string(frameAdvantageHints.fxStrength)); setKey("FrameAdvantageHints", "numFx2", std::to_string(frameAdvantageHints.numFx2)); setKey("FrameAdvantageHints", "ringFx2", std::to_string(frameAdvantageHints.ringFx2)); setKey("FrameAdvantageHints", "fxStrength2", std::to_string(frameAdvantageHints.fxStrength2));
+        setKey("FrameAdvantageHints", "throwSize", std::to_string(frameAdvantageHints.throwSize)); setKey("FrameAdvantageHints", "throwOffX", std::to_string(frameAdvantageHints.throwOffX)); setKey("FrameAdvantageHints", "throwOffY", std::to_string(frameAdvantageHints.throwOffY));
+        setKey("FrameAdvantageHints", "throwOpacity", std::to_string(frameAdvantageHints.throwOpacity)); setKey("FrameAdvantageHints", "throwBg", std::to_string(frameAdvantageHints.throwBg));
         setKey("FrameAdvantageHints", "throwTimeline", frameAdvantageHints.throwTimeline ? "true" : "false");
         setKey("FrameAdvantageHints", "throwCardStyle", std::to_string(frameAdvantageHints.throwCardStyle));
         setKey("FrameAdvantageHints", "throwCardDuration", std::to_string(frameAdvantageHints.throwCardDuration));
@@ -495,7 +523,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             setKey("FrameAdvantageHints", "cBoxMode", std::to_string(h.cBoxMode)); setKey("FrameAdvantageHints", "cDetailMode", std::to_string(h.cDetailMode));
             setKey("FrameAdvantageHints", "cDetail", b(h.cDetail));
             setKey("FrameAdvantageHints", "cDrag", b(h.cDrag));
-            setKey("FrameAdvantageHints", "cFont", std::to_string(h.cFont));
+            setKey("FrameAdvantageHints", "cFont", std::to_string(h.cFont)); setKey("FrameAdvantageHints", "cTag", std::to_string(h.cTag));
             setKey("FrameAdvantageHints", "cBg", std::to_string(h.cBg));
             setKey("FrameAdvantageHints", "cSame", b(h.cSame)); setKey("FrameAdvantageHints", "cFromStart", b(h.cFromStart)); setKey("FrameAdvantageHints", "cCols", std::to_string(h.cCols)); setKey("FrameAdvantageHints", "onlyWithOpp", b(h.onlyWithOpp)); setKey("FrameAdvantageHints", "allowOpp", b(h.allowOpp));
             const char* ax[3] = { "r", "g", "b" };
@@ -701,6 +729,20 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             VoiceChat::microphoneHotkey = key >= 8 && key <= hk::kMax && hk::Vk(key) >= 8 && hk::Vk(key) <= 254 && !hk::IsModifierVk(hk::Vk(key)) && !hk::Forbidden(key) && key != globals::openMenuKey && hk::Vk(key) != VK_F11 ? key : 0;
         } catch (...) { VoiceChat::microphoneHotkey = 0; }
         frameAdvantageHints.enabled = getValue("FrameAdvantageHints", "enabled", defaultFrameAdvantageHints.enabled ? "true" : "false") == "true";
+        { const auto iv = [&](const char* k, int lo, int hi) { int v = 0; try { v = std::stoi(getValue("FrameAdvantageHints", k, "0")); } catch (...) {} return std::clamp(v, lo, hi); };
+          { const auto bv = [&](const char* k, bool def) { return getValue("FrameAdvantageHints", k, def ? "true" : "false") == "true"; };
+            const auto id = [&](const char* k, int def, int lo, int hi) { int v = def; try { v = std::stoi(getValue("FrameAdvantageHints", k, std::to_string(def))); } catch (...) {} return std::clamp(v, lo, hi); };
+            auto& q = frameAdvantageHints; q.frontFly = bv("frontFly", true); q.frontThrow = bv("frontThrow", true); q.frontBox = bv("frontBox", true); q.ringShape = id("ringShape", 0, 0, 11); q.ringShape2 = id("ringShape2", 0, 0, 11);
+          }
+          hitfx::LoadFrom([&](const std::string& k, const std::string& d) { return getValue("HitEffects", k, d); });
+          vfx::LoadFrom([&](const std::string& k, const std::string& d) { return getValue("HitEffects", k, d); });   // the hit effects chapter (its own section)
+          frameAdvantageHints.when = iv("when", 0, 2); frameAdvantageHints.numOffX = iv("numOffX", -400, 400); frameAdvantageHints.numOffY = iv("numOffY", -400, 400);
+          frameAdvantageHints.numFx = iv("numFx", 0, 14); frameAdvantageHints.ringFx = iv("ringFx", 0, 10); frameAdvantageHints.numFx2 = iv("numFx2", 0, 14); frameAdvantageHints.ringFx2 = iv("ringFx2", 0, 10);
+          { int v = 100; try { v = std::stoi(getValue("FrameAdvantageHints", "fxStrength2", "100")); } catch (...) {} frameAdvantageHints.fxStrength2 = std::clamp(v, 10, 300); }
+          { int v = 100; try { v = std::stoi(getValue("FrameAdvantageHints", "fxStrength", "100")); } catch (...) {} frameAdvantageHints.fxStrength = std::clamp(v, 10, 300); }
+          const auto ivd = [&](const char* k, int def, int lo, int hi) { int v = def; try { v = std::stoi(getValue("FrameAdvantageHints", k, std::to_string(def))); } catch (...) {} return std::clamp(v, lo, hi); };
+          frameAdvantageHints.throwSize = ivd("throwSize", 100, 40, 300); frameAdvantageHints.throwOffX = ivd("throwOffX", 0, -50, 50); frameAdvantageHints.throwOffY = ivd("throwOffY", 0, -50, 50);
+          frameAdvantageHints.throwOpacity = ivd("throwOpacity", 100, 5, 100); frameAdvantageHints.throwBg = ivd("throwBg", 88, 0, 100); }
         frameAdvantageHints.throwTimeline = getValue("FrameAdvantageHints", "throwTimeline", "true") == "true";
         const auto throwSetting = [&](const char* key, float fallback, float low, float high) {
             try {
@@ -734,8 +776,8 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             h.centre = flag("centre", false);
             h.cx = throwSetting("cx", 0.5f, 0.05f, 0.95f); h.cy = throwSetting("cy", 0.17f, 0.02f, 0.95f);
             h.cscale = throwSetting("cscale", 1.0f, 0.3f, 4.0f); h.cHold = throwSetting("cHold", 5.0f, 0.5f, 20.0f);
-            h.cBoxMode = static_cast<int>(throwSetting("cBoxMode", flag("cKeep", false) ? 1.0f : 0.0f, 0, 2)); h.cDetailMode = static_cast<int>(throwSetting("cDetailMode", 0, 0, 1)); h.cDetail = flag("cDetail", false); h.cDrag = false;
-            h.cFont = static_cast<int>(throwSetting("cFont", 0, 0, 4)); h.cBg = throwSetting("cBg", 0.92f, 0.1f, 1.0f);
+            h.cBoxMode = static_cast<int>(throwSetting("cBoxMode", flag("cKeep", false) ? 1.0f : 0.0f, 0, 2)); h.cDetailMode = static_cast<int>(throwSetting("cDetailMode", 0, 0, 1)); h.cDetail = flag("cDetail", false); h.cDrag = true;
+            h.cFont = static_cast<int>(throwSetting("cFont", 0, 0, 4)); h.cTag = static_cast<int>(throwSetting("cTag", 0, 0, 2)); h.cBg = throwSetting("cBg", 0.92f, 0.1f, 1.0f);
             const char* ax[3] = { "r", "g", "b" };
             for (int i = 0; i < 3; ++i) {
                 h.cFill[i] = throwSetting((std::string("cFill_") + ax[i]).c_str(), defaultFrameAdvantageHints.cFill[i], 0, 1);
@@ -913,7 +955,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             draw->AddLine(p(16, 6), p(23, 6), color, 2 * scale);
             draw->AddLine(p(23, 6), p(23, 13), color, 2 * scale);
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", copy ? "Copy profile link" : "Open Steam profile in overlay");
+        if (ImGui::IsItemHovered()) TipShow("%s", copy ? "Copy profile link" : "Open Steam profile in overlay");
         return clicked;
     }
     // Red warning triangle: the voice reached full scale (clipping / distortion).
@@ -1126,6 +1168,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             allowChat = true; if (phase == 2) b.chatOn = true;
             camLine = true; camOpp = phase == 0 ? 1 : phase == 1 ? 2 : phase == 2 ? 4 : phase == 3 ? 3 : 5; camMine = phase == 0 ? 1 : phase == 2 ? 2 : -1;
         } else {
+            if (!Ex.statusBox) return;   // the master switch of this box (VOICE, TEXT, CAMERA > voice settings)
             VoiceChat::MatchVoicePair pair;
             VoiceChat::PeerView peer;
             {
@@ -1288,7 +1331,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             { std::lock_guard lock(VoiceChat::presentationMutex); fighters = VoiceChat::matchVoicePair; }
             const auto rows = VoiceChat::CustomRoomHudRows(view, now, fighters);
             const bool fighting = VoiceChat::FreshMatchVoicePair(fighters, now);
-            const int localSlot = VoiceChat::localScreenSide.load();
+            const int localSlot = SideFor(kSideTile);
             auto* draw = ImGui::GetBackgroundDrawList();
             for (size_t i = 0; i < rows.size(); ++i) {
                 const auto& member = rows[i];
@@ -1371,7 +1414,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const bool clicked = ImGui::InvisibleButton(id, ImVec2(sz, sz));
         const bool hov = ImGui::IsItemHovered();
-        if (hov) ImGui::SetTooltip("%s", tip);
+        if (hov) TipShow("%s", tip);
         auto* dl = ImGui::GetWindowDrawList();
         if (hov) dl->AddRectFilled(p, ImVec2(p.x + sz, p.y + sz), IM_COL32(255, 255, 255, 30), 4.0f);
         const ImU32 col = kind == 0 ? IM_COL32(80, 230, 130, 255) : kind == 1 ? IM_COL32(255, 100, 100, 255) : kind == 2 ? IM_COL32(150, 200, 255, 255) : IM_COL32(255, 170, 60, 255);
@@ -1394,7 +1437,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::BeginDisabled(disabled);
         const bool changed = ImGui::Checkbox(id, &v);
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tip.c_str());
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("%s", tip.c_str());
         ImGui::PopStyleVar();
         if (changed) state = v;
         return changed;
@@ -1407,7 +1450,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             const ImVec2 at = ImGui::GetCursorScreenPos();
             DrawDisabledIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + s * 0.5f, at.y + s * 0.5f + 2 * scale), s, IM_COL32(150, 152, 165, 255));
             ImGui::Dummy(ImVec2(s, s));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("No voice mod detected\n(not connected to voice chat: they may not have the mod, or it has just started)");
+            if (ImGui::IsItemHovered()) TipShow("No voice mod detected\n(not connected to voice chat: they may not have the mod, or it has just started)");
             return;
         }
         const auto b = BadgesFor(self, p, now);
@@ -1435,9 +1478,9 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             }
         }
         if (!self && !b.flagsKnown) tip += (tip.empty() ? "" : "\n") + std::string("Original voice mod (no extra status information)");
-        if (slot == 0) { ImGui::TextDisabled("--"); if (ImGui::IsItemHovered() && !tip.empty()) ImGui::SetTooltip("%s", tip.c_str()); return; }
+        if (slot == 0) { ImGui::TextDisabled("--"); if (ImGui::IsItemHovered() && !tip.empty()) TipShow("%s", tip.c_str()); return; }
         ImGui::Dummy(ImVec2(static_cast<float>(slot) * (s + 2 * scale), s));
-        if (ImGui::IsItemHovered() && !tip.empty()) ImGui::SetTooltip("%s", tip.c_str());
+        if (ImGui::IsItemHovered() && !tip.empty()) TipShow("%s", tip.c_str());
     }
 
     // Everything we know about a player's voice state, for the hover text on their picture.
@@ -1479,23 +1522,23 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::SetWindowFontScale(0.85f);   // a smaller font for this one bar so it takes little room
             ImGui::SetNextItemWidth(150 * scale);
             ImGui::InputTextWithHint("##pfilter", "Search name...", filterText, sizeof(filterText));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Type part of an in-game name or Steam name to show only matching players. Clear it to show everybody.");
+            if (ImGui::IsItemHovered()) TipShow("Type part of an in-game name or Steam name to show only matching players. Clear it to show everybody.");
             ImGui::SameLine(); ImGui::SetNextItemWidth(150 * scale);
             { static const char* modes[] = {"Sort: default", "Sort: name", "Sort: ping", "Sort: speaking"}; ImGui::Combo("##psort", &sortMode, modes, 4); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Order of the list. Default = the order the game gives. Speaking = whoever is loudest right now first. You always stay on top.");
+            if (ImGui::IsItemHovered()) TipShow("Order of the list. Default = the order the game gives. Speaking = whoever is loudest right now first. You always stay on top.");
             ImGui::SameLine();
             ImGui::BeginGroup();   // two tickboxes, one on top of the other (both OFF by default)
             if (ImGui::Checkbox("Grey muted##pgm", &Ex.partGreyMuted)) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default OFF. Tints the whole row of a player you have muted (voice, text or camera) grey, so you can see at a glance who is muted without hiding them.");
+            if (ImGui::IsItemHovered()) TipShow("Default OFF. Tints the whole row of a player you have muted (voice, text or camera) grey, so you can see at a glance who is muted without hiding them.");
             ImGui::Checkbox("Hide muted##phm", &hideMuted);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default OFF. Players you have muted (voice, text or camera) shrink to one thin line that says \"hidden\" in the Name column,\nso the list stays short but you can still see that someone is hidden. Untick to show them fully again.\n(Hover a hidden line to see who it is. The number of hidden players is shown under the list.)");
+            if (ImGui::IsItemHovered()) TipShow("Default OFF. Players you have muted (voice, text or camera) shrink to one thin line that says \"hidden\" in the Name column,\nso the list stays short but you can still see that someone is hidden. Untick to show them fully again.\n(Hover a hidden line to see who it is. The number of hidden players is shown under the list.)");
             ImGui::EndGroup();
             ImGui::SameLine();
             if (ImGui::Checkbox("Size ALL columns to fit##pfit", &Ex.partFit)) { ++layoutGen; colsApplied = false; appliedFrames = 0; SaveAllSettings(); }   // a fresh table: widths start again (fitted, or the normal defaults)
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("ON by default: every column is sized so all its text fits (the Name and Note columns grow with their text).\nUntick to go back to the normal column widths.\nIt unticks by itself when you drag a column edge or hide / show a column, because then your own layout is in charge.");
+            if (ImGui::IsItemHovered()) TipShow("ON by default: every column is sized so all its text fits (the Name and Note columns grow with their text).\nUntick to go back to the normal column widths.\nIt unticks by itself when you drag a column edge or hide / show a column, because then your own layout is in charge.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset layout")) { Ex.partHidden = 0; Ex.partFit = true; colsApplied = false; appliedFrames = 0; ++layoutGen; filterText[0] = 0; sortMode = 0; hideMuted = false; Ex.partGreyMuted = false; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts the player list back to normal: columns sized to fit, all columns shown, no search, default sort.");
+            if (ImGui::IsItemHovered()) TipShow("Puts the player list back to normal: columns sized to fit, all columns shown, no search, default sort.");
             ImGui::SetWindowFontScale(1.0f);
         }
         std::vector<int> order;
@@ -1581,7 +1624,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 for (int c = 0; c < 10; ++c) {
                     if (!ImGui::TableSetColumnIndex(c)) continue;
                     ImGui::PushID(c); ImGui::TableHeader(ImGui::TableGetColumnName(c)); ImGui::PopID();
-                    if (c > 0 && ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n(Right-click a title to hide or show columns. Drag a title edge to resize.)", titleTips[c]);
+                    if (c > 0 && ImGui::IsItemHovered()) TipShow("%s\n(Right-click a title to hide or show columns. Drag a title edge to resize.)", titleTips[c]);
                 }
                 if (++appliedFrames > 3) {   // remember which columns the user hid (only after the first frames, when the table has applied the saved choice)
                     appliedFrames = 3; int mask = 0;
@@ -1601,7 +1644,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     ImGui::TableNextRow(ImGuiTableRowFlags_None, 24 * scale);
                     ImGui::TableSetColumnIndex(1);
                     ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("hidden");
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hidden (muted): %s\nUntick \"Hide muted\" above to show this player again.", (p.gameName.empty() ? p.name : p.gameName).c_str());
+                    if (ImGui::IsItemHovered()) TipShow("Hidden (muted): %s\nUntick \"Hide muted\" above to show this player again.", (p.gameName.empty() ? p.name : p.gameName).c_str());
                     for (int c = 2; c < 10; ++c) {
                         if (!ImGui::TableSetColumnIndex(c)) continue;
                         const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x, y = a.y + ImGui::GetFrameHeight() * 0.5f;
@@ -1626,10 +1669,10 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 ImGui::BeginDisabled(!p.steamId && !consoleRow);
                 if (ImGui::InvisibleButton("##avatar_profile", ImVec2(34 * scale, 34 * scale)) && p.steamId) VoiceChat::openProfileRequest = p.steamId;
                 ImGui::EndDisabled();
-                if (consoleRow && ImGui::IsItemHovered()) ImGui::SetTooltip("Console player - no Steam profile.\nRight-click to add them to your friends list.");
+                if (consoleRow && ImGui::IsItemHovered()) TipShow("Console player - no Steam profile.\nRight-click to add them to your friends list.");
                 else if (ImGui::IsItemHovered()) {
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                    ImGui::SetTooltip("Open Steam profile (right-click for more options)\n%s%s", PeerStateText(member.self, p, now).c_str(),
+                    TipShow("Open Steam profile (right-click for more options)\n%s%s", PeerStateText(member.self, p, now).c_str(),
                         clipping ? "\nCLIPPING: voice is too loud and distorting. Lower the gain / volume." : "");
                 }
                 if (p.steamId && ImGui::BeginPopupContextItem("Profile")) {
@@ -1643,7 +1686,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         if (ImGui::MenuItem(allMuted ? "Unmute all (voice, text, camera)" : "Mute all (voice, text, camera)", nullptr, false, (VoiceChat::BlockOf(p.steamId) & 7) != 7)) TableSetMute(p.steamId, p.gameName.empty() ? p.name : p.gameName, 7, !allMuted);
                         if (ImGui::MenuItem("Reset volume to 100%")) { auto pf = VoiceChat::peerPreferences.Get(p.steamId); pf.volume = 100; VoiceChat::peerPreferences.Set(p.steamId, pf); }
                         ImGui::TextDisabled("Blocking: Extras > PEOPLE (?)");
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where to block someone:\nExtras tab > section \"PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE\" > find the player > Block (voice, text, camera).\nThe same list is also in the Camera tab.");
+                        if (ImGui::IsItemHovered()) TipShow("Where to block someone:\nExtras tab > section \"PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE\" > find the player > Block (voice, text, camera).\nThe same list is also in the Camera tab.");
                     }
                     ImGui::Separator();
                     const bool isFr = LobbyIsFriend(friendKey);
@@ -1670,29 +1713,29 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         std::string tip = noName ? "The game has not shown this player's in-game name (yet).\nThe line below is their Steam name." : p.gameName;
                         if (Ex.streamer && !noName) tip = "Player";
                         tip += LobbyHistoryTip(seenKey);
-                        ImGui::SetTooltip("%s", tip.c_str());
+                        TipShow("%s", tip.c_str());
                     }
                 }
                 ImGui::TextDisabled("%s", !p.steamId ? (member.self ? "Steam not ready" : "Console player") :
                     (p.name.empty() || p.name == "Opponent") ? "Steam profile loading..." : (nameShown = HideName(p.name)).c_str());
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", p.connected ? "Connected" : member.self ? "Local player" : "Not connected to voice chat");
+                if (ImGui::IsItemHovered()) TipShow("%s", p.connected ? "Connected" : member.self ? "Local player" : "Not connected to voice chat");
                 if (!member.self && friendKey && LobbyIsFriend(friendKey)) {   // small star under the name: this player is in my friends list
                     const ImVec2 at = ImGui::GetCursorScreenPos(); const float r = 7 * scale;
                     ImVec2 pts[10];
                     for (int k = 0; k < 10; ++k) { const float ang = -1.5708f + k * 0.62832f, rad = (k & 1) ? r * 0.45f : r; pts[k] = ImVec2(at.x + r + std::cos(ang) * rad, at.y + r + 1 * scale + std::sin(ang) * rad); }
                     ImGui::GetWindowDrawList()->AddConvexPolyFilled(pts, 10, IM_COL32(255, 205, 60, 255));
                     ImGui::Dummy(ImVec2(r * 2, r * 2 + 2 * scale));
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("In your friends list.\nTo remove: right-click their picture > Remove from friends\n(or Extras tab > PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE).");
+                    if (ImGui::IsItemHovered()) TipShow("In your friends list.\nTo remove: right-click their picture > Remove from friends\n(or Extras tab > PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE).");
                 }
                 ImGui::TableSetColumnIndex(2);
                 if (!member.self && p.connected && p.ping >= 0)
                     ImGui::TextColored(p.ping < 80 ? ImVec4(.35f, .9f, .5f, 1) : p.ping < 150 ? ImVec4(1, .72f, .25f, 1) : ImVec4(1, .4f, .4f, 1), "%d ms", p.ping);
                 else ImGui::TextDisabled("--");
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", member.self ? "Local player" : "Voice connection round-trip time; unavailable until connected");
+                if (ImGui::IsItemHovered()) TipShow("%s", member.self ? "Local player" : "Voice connection round-trip time; unavailable until connected");
                 if (Ex.loungeShowDist && !member.self && member.distance > 0) {   // optional: how far away this lobby player is, red when outside the distance limit
                     const bool outside = Ex.loungeLimit && member.distance > std::clamp(Ex.loungeRadius, 200, 10000);
                     ImGui::TextColored(outside ? ImVec4(1, .45f, .4f, 1) : ImVec4(.62f, .66f, .64f, 1), "%d u%s", static_cast<int>(member.distance), outside ? " (far)" : "");
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Distance to this player in game units. Red = outside your lobby voice distance, so you do not hear them (unless they are a friend and 'Friends are always in range' is on).");
+                    if (ImGui::IsItemHovered()) TipShow("Distance to this player in game units. Red = outside your lobby voice distance, so you do not hear them (unless they are a friend and 'Friends are always in range' is on).");
                 }
                 auto preference = VoiceChat::peerPreferences.Get(p.steamId);
                 // session mutes (mute boxes): never saved, a block always wins. self row: voice = my mic, text = my messages, cam = my camera.
@@ -1723,8 +1766,8 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     DrawChatIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + sz * .5f, at.y + sz * .5f + 2 * scale), sz,
                         mutedHere ? IM_COL32(255, 170, 40, 255) : badges.chatState == 1 ? IM_COL32(70, 255, 130, 255) : badges.chatState == 2 ? IM_COL32(255, 170, 40, 255) : IM_COL32(150, 155, 170, 255), mutedHere || badges.chatState != 1);
                     ImGui::Dummy(ImVec2(sz, sz));
-                    if (mutedHere && ImGui::IsItemHovered()) ImGui::SetTooltip("You muted their text chat");
-                    else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", badges.chatState == 1 ? "Text chat is ON (Pro build)" : badges.chatState == 2 ? "Text chat is turned OFF (Pro build)" : "No text chat: original mod, no mod, or not connected");
+                    if (mutedHere && ImGui::IsItemHovered()) TipShow("You muted their text chat");
+                    else if (ImGui::IsItemHovered()) TipShow("%s", badges.chatState == 1 ? "Text chat is ON (Pro build)" : badges.chatState == 2 ? "Text chat is turned OFF (Pro build)" : "No text chat: original mod, no mod, or not connected");
                     bool st = member.self ? VoiceChat::chatSendMuted.load() : ((blockedBits | tempBits) & 2) != 0;
                     const std::string tip = member.self ? "Mute my text: your messages are not sent (you still see theirs) and Pro opponents see that your chat is off. Same as the 'Mute / unmute MY text chat' key (Voice, Effects & Text tab). Lasts until you restart the game."
                                                         : oppTip(2, "text chat", st);
@@ -1739,7 +1782,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     DrawCamIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + sz * .5f, at.y + sz * .5f + 2 * scale), sz,
                         on ? (noDevice ? IM_COL32(255, 170, 40, 255) : IM_COL32(70, 255, 130, 255)) : IM_COL32(150, 155, 170, 255), !on);
                     ImGui::Dummy(ImVec2(sz, sz));
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", member.self ? (on ? "Your camera feature is ON (F3 turns it off)" : "Your camera feature is OFF (F3 turns it on)") :
+                    if (ImGui::IsItemHovered()) TipShow("%s", member.self ? (on ? "Your camera feature is ON (F3 turns it off)" : "Your camera feature is OFF (F3 turns it on)") :
                         on ? "Their camera feature is ON (Pro build)" : badges.flagsKnown ? "Their camera feature is OFF (Pro build)" : "No camera: original mod, no mod, or not connected");
                 }
                 {
@@ -1770,18 +1813,18 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     ImGui::SetNextItemWidth(-1);
                     if (ImGui::SliderInt("##micgainrow", &gain, 0, 400, "%d%%")) VoiceChat::microphoneGain = gain;
                     if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Your microphone gain: 0-400%% (100%% = original level). Same setting as \"Microphone gain\" in AUDIO SETTINGS, so moving one moves the other. Higher gain can clip loud speech.");
+                    if (ImGui::IsItemHovered()) TipShow("Your microphone gain: 0-400%% (100%% = original level). Same setting as \"Microphone gain\" in AUDIO SETTINGS, so moving one moves the other. Higher gain can clip loud speech.");
                     if (ImGui::SmallButton("Reset##micgainrow")) { VoiceChat::microphoneGain = 100; SaveAllSettings(); }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reset your microphone gain to 100%%");
+                    if (ImGui::IsItemHovered()) TipShow("Reset your microphone gain to 100%%");
                     ImGui::SameLine();
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4 * scale);
                 } else {
                     ImGui::BeginDisabled(!p.steamId);
                     ImGui::SetNextItemWidth(-1);
                     if (ImGui::SliderInt("##volume", &preference.volume, 0, 400, "%d%%")) VoiceChat::peerPreferences.Set(p.steamId, preference);
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Their volume for you: 0-400%% (100%% = normal, above 100%% boosts a quiet player; very high values can distort). Only for you; nobody else hears the change.");
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Their volume for you: 0-400%% (100%% = normal, above 100%% boosts a quiet player; very high values can distort). Only for you; nobody else hears the change.");
                     if (ImGui::SmallButton("Reset##volume")) { preference.volume = 100; VoiceChat::peerPreferences.Set(p.steamId, preference); }
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Reset this player's volume to 100%%");
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Reset this player's volume to 100%%");
                     ImGui::EndDisabled();
                     ImGui::SameLine();
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4 * scale);
@@ -1789,7 +1832,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(.25f, .9f, .5f, 1));
                 ImGui::ProgressBar(std::clamp(rowLevel, 0.0f, 1.0f), ImVec2(-1, 10 * scale), "");
                 ImGui::PopStyleColor();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", member.self ? "Your microphone level right now." : "How loud this player is right now (before your volume setting).");
+                if (ImGui::IsItemHovered()) TipShow("%s", member.self ? "Your microphone level right now." : "How loud this player is right now (before your volume setting).");
                 ImGui::TableSetColumnIndex(9);   // Note: the same note as in the Extras tab > PEOPLE list (match history file)
                 if (member.self || !friendKey) ImGui::TextDisabled("-");
                 else {
@@ -1800,7 +1843,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         if (saved.empty()) ImGui::TextDisabled("No note");
                         else {
                             ImGui::TextUnformatted(Ex.streamer ? "(hidden: streamer mode)" : saved.c_str());
-                            if (!Ex.streamer && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", saved.c_str());
+                            if (!Ex.streamer && ImGui::IsItemHovered()) TipShow("%s", saved.c_str());
                         }
                         if (NoteIconButton("##ne", 2, isz, saved.empty() ? "Add a note about this player.\nSaved in your match history (Extras tab > PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE). Only you see it." : "Edit this note.\nIt is the same note as in the Extras tab > PEOPLE list.")) {
                             noteEditKey = friendKey; snprintf(noteBuf, sizeof(noteBuf), "%s", saved.c_str()); noteFocus = true;
@@ -1813,7 +1856,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         if (noteFocus) { ImGui::SetKeyboardFocusHere(); noteFocus = false; }
                         ImGui::SetNextItemWidth(-1);
                         bool save = ImGui::InputTextWithHint("##noteedit", "Write a note...", noteBuf, sizeof(noteBuf), ImGuiInputTextFlags_EnterReturnsTrue);
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Up to 120 characters. Enter or the tick saves it, the cross cancels.");
+                        if (ImGui::IsItemHovered()) TipShow("Up to 120 characters. Enter or the tick saves it, the cross cancels.");
                         if (NoteIconButton("##ns", 0, isz, "Save the note (goes into the Extras tab > PEOPLE: FRIENDS, MATCH HISTORY, STREAMER MODE list). Saving an empty note deletes it.")) save = true;
                         ImGui::SameLine();
                         const bool cancel = NoteIconButton("##nc", 1, isz, "Cancel: keep the old note.");
@@ -1845,7 +1888,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         bool changed = false;
         bool on = s.on;
         if (ImGui::Checkbox("Customise their voice effects", &on)) { s.on = on; changed = true; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off (default): this player sounds like everybody else.\nOn: the settings below change only how %s sounds to you.\nOnly you hear this. It lasts until you close the game and follows the player if they become your opponent.", who.c_str());
+        if (ImGui::IsItemHovered()) TipShow("Off (default): this player sounds like everybody else.\nOn: the settings below change only how %s sounds to you.\nOnly you hear this. It lasts until you close the game and follows the player if they become your opponent.", who.c_str());
         ImGui::BeginDisabled(!s.on);
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .60f);
         if (ImGui::BeginCombo("Voice preset##pp", VoiceChat::fx::kPresets[std::clamp(s.preset, 0, VoiceChat::fx::kPresetCount - 1)].name)) {
@@ -1855,22 +1898,22 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             }
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make this player sound like a robot, a giant, a chipmunk... Clean = off. Only you hear it.");
+        if (ImGui::IsItemHovered()) TipShow("Make this player sound like a robot, a giant, a chipmunk... Clean = off. Only you hear it.");
         if (ImGui::SliderInt("Pitch##pp", &s.pitch, -100, 100, "%d")) changed = true;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = normal. -100 = one octave lower, +100 = one octave higher.");
+        if (ImGui::IsItemHovered()) TipShow("0 = normal. -100 = one octave lower, +100 = one octave higher.");
         if (ImGui::SliderInt("Low##pp", &s.eqLow, -12, 12, "%+d dB")) changed = true;
         if (ImGui::SliderInt("Medium##pp", &s.eqMid, -12, 12, "%+d dB")) changed = true;
         if (ImGui::SliderInt("High##pp", &s.eqHigh, -12, 12, "%+d dB")) changed = true;
         if (ImGui::Combo("Noise reduction##pp", &s.noise, VoiceChat::fx::kNoiseNames, VoiceChat::fx::kNoiseLevels)) changed = true;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reduces steady background noise (fans, hiss) in this player's voice.");
+        if (ImGui::IsItemHovered()) TipShow("Reduces steady background noise (fans, hiss) in this player's voice.");
         if (s.effect != VoiceChat::fx::EffNone && ImGui::SliderInt("Effect amount##pp", &s.mix, 0, 100, "%d%%")) changed = true;
         ImGui::PopItemWidth();
         ImGui::EndDisabled();
         if (ImGui::Button("Reset this player##pp")) { VoiceChat::peerFx.Clear(id); changed = false; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts this player back to normal (custom listening off).");
+        if (ImGui::IsItemHovered()) TipShow("Puts this player back to normal (custom listening off).");
         ImGui::SameLine();
         if (ImGui::Button("Reset all players##pp")) { VoiceChat::peerFx.ClearAll(); changed = false; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Switches custom listening off for every player.");
+        if (ImGui::IsItemHovered()) TipShow("Switches custom listening off for every player.");
         if (changed) VoiceChat::peerFx.Set(id, s);
         ImGui::PopID();
     }
@@ -1899,7 +1942,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::SameLine();
         ImGui::BeginGroup();
         ImGui::TextUnformatted("OPPONENT ONLY");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The voice settings right below change only how your current opponent sounds to you.\nIn a lobby there is no opponent: everybody is in the OTHER PLAYERS tabs further down.");
+        if (ImGui::IsItemHovered()) TipShow("The voice settings right below change only how your current opponent sounds to you.\nIn a lobby there is no opponent: everybody is in the OTHER PLAYERS tabs further down.");
         ImGui::TextDisabled("%s", opp ? PlayerLabel(*opp).c_str() : "No opponent right now");
         ImGui::EndGroup();
     }
@@ -1908,7 +1951,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         for (const auto& r : w.rows) if (r.peer.steamId != w.opponent) others.push_back(&r);
         ImGui::Separator();
         ImGui::TextUnformatted("OTHER PLAYERS");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick a player's picture, then change how only THEY sound to you (voice preset, pitch, equalizer, noise reduction).\nOnly you hear this; it lasts until you close the game.");
+        if (ImGui::IsItemHovered()) TipShow("Pick a player's picture, then change how only THEY sound to you (voice preset, pitch, equalizer, noise reduction).\nOnly you hear this; it lasts until you close the game.");
         if (others.empty()) { ImGui::TextDisabled("Other lobby players appear here as small picture tabs."); return; }
         static uint64_t selected = 0;
         if (std::none_of(others.begin(), others.end(), [&](const auto* m) { return m->peer.steamId == selected; })) selected = others.front()->peer.steamId;
@@ -1927,7 +1970,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             if (sel) current = &m;
             draw->AddRect(ImVec2(at.x - 1, at.y - 1), ImVec2(at.x + tab + 1, at.y + tab + 1), sel ? IM_COL32(90, 170, 255, 255) : IM_COL32(60, 62, 75, 255), 2 * scale, 0, sel ? 3.0f : 1.0f);
             if (VoiceChat::peerFx.Get(m.peer.steamId).on) draw->AddCircleFilled(ImVec2(at.x + tab - 5 * scale, at.y + 5 * scale), 4 * scale, IM_COL32(90, 255, 140, 255));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", PlayerLabel(m).c_str(), VoiceChat::peerFx.Get(m.peer.steamId).on ? "\nCustom listening: ON" : "");
+            if (ImGui::IsItemHovered()) TipShow("%s%s", PlayerLabel(m).c_str(), VoiceChat::peerFx.Get(m.peer.steamId).on ? "\nCustom listening: ON" : "");
             ImGui::PopID();
         }
         if (!current) return;
@@ -2044,10 +2087,20 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         if (VoiceChat::localPlayerSlot.load() < 0) return "Tile status: waiting for the game to tell the mod which side you are on.";
         return lounge ? "Tile status: showing (you are in a lobby or room)." : "Tile status: showing.";
     }
+    static void SlowNote(const char* name, double ms);   // defined after ExtrasUI.h (the slow-step log lives there)
+    struct HudSlow { const char* n; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(); explicit HudSlow(const char* x) : n(x) {} ~HudSlow() { SlowNote(n, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } };
+    // Why my tile is (not) drawn right now: set by DrawVoiceHUD (a pointer and three numbers per frame, nothing more), shown in Diagnostics, and written to the log when it changes (at most once every 2 s).
+    static const char* tileWhy = "not checked yet"; static float tileDbgX = -1.0f, tileDbgY = -1.0f; static int tileDbgSide = -1;
+    static void TileWhySet(const char* why, uint64_t now) {
+        static const char* last = nullptr; static uint64_t lastAt = 0;
+        tileWhy = why;
+        if (why != last && (now - lastAt >= 2000 || !lastAt) && Ex.tileAlways) { last = why; lastAt = now; console::AddLog(std::format("[Tile] {} (side {}, at {:.0f},{:.0f})", why, tileDbgSide, tileDbgX, tileDbgY)); }
+    }
+    static std::string TileDiagText() { return std::string("My tile: ") + (Ex.tileAlways ? "'show even if my opponent has no mod' ON" : "'show even if my opponent has no mod' off") + " | now: " + tileWhy + " | side " + std::to_string(tileDbgSide) + " | at " + std::to_string(static_cast<int>(tileDbgX)) + "," + std::to_string(static_cast<int>(tileDbgY)); }
     static void DrawVoiceHUD(const ImGuiIO& io, ImFont* font) {
-        AudioLogTick(GetTickCount64());
+        { HudSlow sgA("  part: DrawVoiceHUD audio log tick"); AudioLogTick(GetTickCount64()); }
         VoiceChat::PeerView peer, local; VoiceChat::MatchVoicePair fightPair;
-        { std::lock_guard lock(VoiceChat::presentationMutex); peer = VoiceChat::peerView; local = VoiceChat::localView; fightPair = VoiceChat::matchVoicePair; }
+        { HudSlow sgL("  part: DrawVoiceHUD wait for the voice lock"); std::lock_guard lock(VoiceChat::presentationMutex); peer = VoiceChat::peerView; local = VoiceChat::localView; fightPair = VoiceChat::matchVoicePair; }
         const auto now = GetTickCount64();
         const auto previewUntil = VoiceChat::avatarPreviewUntil.load();
         const bool timedPreview = now < previewUntil;
@@ -2055,7 +2108,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         if (!preview) {
             std::lock_guard lock(VoiceChat::presentationMutex);
             const bool dummyWanted = Ex.tileAlways && !peer.connected && TileFightPair(fightPair, now);   // a fight with a no-mod opponent in a lobby still gets the preview tile
-            if (VoiceChat::FreshLounge(VoiceChat::loungeView, now) && !dummyWanted) return;
+            if (VoiceChat::FreshLounge(VoiceChat::loungeView, now) && !dummyWanted) { TileWhySet("not drawn: in a lobby / room (the lobby tiles are used)", now); return; }
         }
         static bool wasPreview = false;
         static int dragging = -1;
@@ -2075,9 +2128,11 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             SaveAllSettings();
         }
         wasPreview = preview;
-        if (preview) {
-            ImGui::GetIO().MouseDrawCursor = true;
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const bool liveDrag = !preview && isOpen;   // the real tile can be moved too while the overlay is open (it only changes where I draw it on my own screen; nothing is sent)
+        if (preview || liveDrag) {
+            if (preview) ImGui::GetIO().MouseDrawCursor = true;
+            if (liveDrag) for (int side = 0; side < 2; ++side) { const ImVec2 at(side == 0 ? left : io.DisplaySize.x - left - size, top); if (io.MousePos.x >= at.x && io.MousePos.x <= at.x + size && io.MousePos.y >= at.y && io.MousePos.y <= at.y + size) tileHotFrame = ImGui::GetFrameCount(); }
+            if (!sideMenuOpen && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && (preview || !io.WantCaptureMouse)) {
                 for (int side = 0; side < 2; ++side) {
                     const ImVec2 at(side == 0 ? left : io.DisplaySize.x - left - size, top);
                     if (io.MousePos.x >= at.x && io.MousePos.x <= at.x + size && io.MousePos.y >= at.y && io.MousePos.y <= at.y + size) {
@@ -2087,7 +2142,8 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     }
                 }
             }
-            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging = -1;
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { if (dragging >= 0 && liveDrag) SaveAllSettings(); dragging = -1; }
+            if (dragging >= 0) tileHotFrame = ImGui::GetFrameCount();
             if (dragging >= 0 && ImGui::IsMousePosValid()) {
                 const float x = io.MousePos.x - dragOffset.x;
                 left = std::clamp(dragging == 0 ? x : io.DisplaySize.x - x - size, 0.0f, std::max(0.0f, io.DisplaySize.x * .5f - size));
@@ -2100,20 +2156,26 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         // and only while there is no real voice connection. When the real tile appears (opponent with the original or Pro mod) this one disappears; the option stays ticked.
         const bool dummyTile = !peer.connected && !preview && Ex.tileAlways && TileFightPair(fightPair, now)
             && (!fightPair.steam || (fightPair.since && now >= fightPair.since && now - fightPair.since >= 8000));
-        if ((!peer.connected && !preview && !dummyTile) || io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
-        const int localSlot = preview ? globals::previewSide : VoiceChat::localScreenSide.load();
-        if (localSlot < 0) return; // Wait for a known game side rather than mislabel players.
+        if ((!peer.connected && !preview && !dummyTile) || io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) {
+            TileWhySet(!Ex.tileAlways ? "not drawn: no opponent with a voice mod and the option is off" : !TileFightPair(fightPair, now) ? "not drawn: no online 1v1 opponent found yet" : "not drawn: waiting for the 8 s loading-screen check", now);
+            return;
+        }
+        const int localSlot = SideFor(kSideTile, preview ? globals::previewSide : -1);   // Auto: my real side (previews: the preview side); a chosen side always wins
+        tileDbgSide = localSlot;
+        if (localSlot < 0) { TileWhySet("not drawn: my side is not known yet", now); return; } // Wait for a known game side rather than mislabel players.
         if (dummyTile) {   // the preview tile's green glow: level read from Windows (no stream), or the old microphone method for comparison
-            if (VoiceChat::micMeterMethod.load() == 1) VoiceChat::RequestBtProbe(now);   // "listener unless Bluetooth": needs to know the microphone type first
+            HudSlow sgM("  part: DrawVoiceHUD microphone meter start"); if (VoiceChat::micMeterMethod.load() == 1) VoiceChat::RequestBtProbe(now);   // "listener unless Bluetooth": needs to know the microphone type first
             if (VoiceChat::micMeterMethod.load() < 3) VoiceChat::WantMicMeter(now); else VoiceChat::micOpenMicUntil = now + 1500;
         }
         if (!font) font = ImGui::GetFont();
         auto* draw = ImGui::GetForegroundDrawList();
         const auto preference = VoiceChat::peerPreferences.Get(peer.steamId);
+        ImVec2 selfAt(-1.0f, -1.0f);
         for (int side = 0; side < 2; ++side) {
             const bool self = VoiceChat::IsLocalHudSlot(side, localSlot);
             if (!self && !peer.connected && !preview) continue;   // no mod on the other side: only my own tile (when the option is on)
             const ImVec2 at(side == 0 ? left : io.DisplaySize.x - left - size, top);
+            if (self) { selfAt = at; tileDbgX = at.x; tileDbgY = at.y; }
             const bool known = preview ? phase != 4 : self || (VoiceChat::remoteMicState.load() >= 0 && (VoiceChat::remoteMicStateAt.load() > now || now - VoiceChat::remoteMicStateAt.load() < 2500));
             const bool muted = preview ? phase == 2 : self ? (!VoiceChat::voiceEnabled || VoiceChat::microphoneMuted || VoiceChat::microphoneTest || !(VoiceChat::captureActive || VoiceChat::micMeterActive)) : known && VoiceChat::remoteMicState.load() == 1;
             const bool blocked = preview ? phase == 3 : !self && (preference.is_mute || preference.volume == 0 || !VoiceChat::voiceEnabled);
@@ -2125,6 +2187,8 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             const bool speaking = preview ? phase == 1 : !shownMuted && !blocked && !badges.disabled && spoke && (spoke > now || now - spoke < 180);
             DrawVoiceTile(draw, at, size, font, preview && !self ? VoiceChat::PeerView{} : (self ? local : peer), preview && !self ? false : known, shownMuted, blocked, speaking, false, badges);
         }
+        TileWhySet(selfAt.x >= 0.0f ? (preview ? "drawn (preview)" : peer.connected ? "drawn (real tile)" : "drawn (my tile, opponent has no mod)") : "not drawn: no tile for my side", now);
+        if (selfAt.x >= 0.0f) SideHoverIcon(kSideTile, "tile", selfAt, ImVec2(selfAt.x + size, selfAt.y + size));   // the menu is open: a small side icon appears above my tile when the mouse is near
     }
 
     static void AtomicCombo(const char* label, std::atomic<int>& value, const char* const* names, int count, const char* tip) {
@@ -2134,7 +2198,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 if (ImGui::Selectable(names[i], i == current)) { value = i; SaveAllSettings(); }
             ImGui::EndCombo();
         }
-        if (tip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+        if (tip && ImGui::IsItemHovered()) TipShow("%s", tip);
     }
     static std::string JoinInts(const std::vector<int>& v) {
         std::string out;
@@ -2324,7 +2388,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         globals::previewSide = 0;
         VoiceChat::deviceCheckMs = 3000;
         globals::notifyVoice = true; globals::notifyCorner = 0; globals::notifySeconds = 6;
-        globals::swapTileSides = false; globals::sideDetect = 0;
+        globals::swapTileSides = false; globals::sideDetect = 0; Ex.sideTile = Ex.sideCam = Ex.sideCtrl = Ex.sideScore = Ex.sideHud = Ex.sideFd = 0; Ex.sideCustom = false;
         globals::matchupIconEnabled = true;
         globals::matchupIconYPercent = 6; globals::matchupIconXPercent = 50;
         globals::earlyIconYPercent = 6; globals::earlyIconXPercent = 50; VoiceChat::researchScanEnabled = true;
@@ -2360,9 +2424,31 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Multimedia\\Audio", L"UserDuckingPreference", RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) return "not set (Windows default: reduce other sounds by 80%)";
         switch (value) { case 0: return "mute all other sounds"; case 1: return "reduce other sounds by 80%"; case 2: return "reduce other sounds by 50%"; case 3: return "do nothing"; default: return "unknown"; }
     }
+    static void AudioAppendAsync(const std::wstring& folder, std::string line) {   // queue one line; a helper thread creates the folder and appends it
+        static std::mutex m; static std::condition_variable cv; static std::deque<std::pair<std::wstring, std::string>> q; static bool started = false;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            if (q.size() > 200) q.pop_front();
+            q.emplace_back(folder, std::move(line));
+            if (!started) {
+                started = true;
+                std::thread([] {
+                    for (;;) {
+                        std::pair<std::wstring, std::string> item;
+                        { std::unique_lock<std::mutex> lock(m); cv.wait(lock, [] { return !q.empty(); }); item = std::move(q.front()); q.pop_front(); }
+                        std::error_code ec; const std::filesystem::path dir(item.first); std::filesystem::create_directories(dir, ec);
+                        std::ofstream file(dir / L"audio_state.log", std::ios::app); if (file) file << item.second;
+                    }
+                }).detach();
+            }
+        }
+        cv.notify_one();
+    }
     static std::string AudioStateLine(bool withLevel) {
         using namespace VoiceChat;
-        std::string mic, spk; { std::lock_guard lock(voiceMutex); mic = preferredMicrophone.empty() ? "system default" : preferredMicrophone; spk = preferredOutput.empty() ? "system default" : preferredOutput; }
+        static std::string lastMic = "system default", lastSpk = "system default";   // the frame never waits for the voice thread: if it is busy, the last names are used
+        { std::unique_lock<std::mutex> lock(voiceMutex, std::try_to_lock); if (lock.owns_lock()) { lastMic = preferredMicrophone.empty() ? "system default" : preferredMicrophone; lastSpk = preferredOutput.empty() ? "system default" : preferredOutput; } }
+        const std::string mic = lastMic, spk = lastSpk;
         std::string bound; { std::lock_guard lock(micMeterNameMutex); bound = micMeterName; }
         const auto btNow = BtProbeNow();
         char text[1500];
@@ -2387,48 +2473,44 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         const bool changed = state != last;
         if (!changed && now < nextBeat) return;
         last = state; nextBeat = now + 10000;
-        std::error_code ec; const std::filesystem::path dir(WidenUtf8(AudioLogFolder()));
-        std::filesystem::create_directories(dir, ec);
-        std::ofstream file(dir / L"audio_state.log", std::ios::app);
-        if (!file) return;
         time_t t = time(nullptr); tm local{}; localtime_s(&local, &t); char stamp[32]; strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
-        file << stamp << (changed ? "  CHANGE  " : "  still   ") << AudioStateLine(true) << "\n";
+        AudioAppendAsync(WidenUtf8(AudioLogFolder()), std::string(stamp) + (changed ? "  CHANGE  " : "  still   ") + AudioStateLine(true) + "\n");   // the file is written by a helper thread: a slow disk never stops the game's frame
     }
     static void DrawAudioStateSection() {
         ImGui::SetNextItemOpen(false, ImGuiCond_Once);   // collapsed by default
         LwHeader("AUDIO STATE (diagnostic: what audio the mod has open)");
         const bool open = ImGui::CollapsingHeader("AUDIO STATE (diagnostic: what audio the mod has open)"); LwBarDot("AUDIO STATE (diagnostic: what audio the mod has open)");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows live which audio the mod has open: microphone and speaker streams, the hear-myself test, your voice settings, and what Windows does to other sounds while a call is active.\nUse it when the game audio sounds wrong (for example muffled): open this while it happens.\nNothing here changes your audio. Collapsed by default.");
+        if (ImGui::IsItemHovered()) TipShow("Shows live which audio the mod has open: microphone and speaker streams, the hear-myself test, your voice settings, and what Windows does to other sounds while a call is active.\nUse it when the game audio sounds wrong (for example muffled): open this while it happens.\nNothing here changes your audio. Collapsed by default.");
         if (!open) return;
         ImGui::Indent();
         bool logOn = Ex.audioLog;
         if (ImGui::Checkbox("Write the audio state to a log file", &logOn)) { Ex.audioLog = logOn; SaveAllSettings(); }
         LwHere(10, Ex.audioLog);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("OFF by default. When on, one line is written to audio_state.log every time something changes (and every 10 seconds as a heartbeat), also while this menu is closed.\nIt contains settings and on/off states only. It does not record audio.");
+        if (ImGui::IsItemHovered()) TipShow("OFF by default. When on, one line is written to audio_state.log every time something changes (and every 10 seconds as a heartbeat), also while this menu is closed.\nIt contains settings and on/off states only. It does not record audio.");
         if (audPickState.load() == 2) {
             std::wstring chosen; { std::lock_guard lock(audPickMutex); chosen = audPickResult; }
             audPickState = 0; Ex.audioLogDir = Utf8(chosen); SaveAllSettings();
         }
         ImGui::TextDisabled("Log file: %s\\audio_state.log", AudioLogFolder().c_str());
         if (ImGui::Button(audPickState.load() == 1 ? "Choose folder (window open)...##aud" : "Choose folder...##aud")) PickAudioLogFolder();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick the folder where audio_state.log is written. Default: next to the mod.");
+        if (ImGui::IsItemHovered()) TipShow("Pick the folder where audio_state.log is written. Default: next to the mod.");
         ImGui::SameLine();
         ImGui::BeginDisabled(Ex.audioLogDir.empty());
         if (ImGui::Button("Reset folder##aud")) { Ex.audioLogDir.clear(); SaveAllSettings(); }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Puts the log back next to the mod (the default folder).");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Puts the log back next to the mod (the default folder).");
         ImGui::SameLine();
         if (ImGui::Button("Open folder##aud")) { const std::wstring dir = WidenUtf8(AudioLogFolder()); ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
         static char folderText[300]{};
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .60f);
         if (ImGui::InputTextWithHint("##audfolder", "...or type / paste a folder path and press Enter", folderText, sizeof(folderText), ImGuiInputTextFlags_EnterReturnsTrue)) { Ex.audioLogDir = folderText; folderText[0] = 0; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Alternative to the button: paste a folder path and press Enter. The folder is created if it does not exist.");
+        if (ImGui::IsItemHovered()) TipShow("Alternative to the button: paste a folder path and press Enter. The folder is created if it does not exist.");
         ImGui::Spacing();
         int method = Ex.meterMethod;
         const char* methods[] = {"Windows level meter (default, opens no audio)", "Microphone listener, but not with a Bluetooth microphone", "Microphone listener always (muffles Bluetooth headsets)", "Open microphone + speakers (old, muffles Bluetooth headsets)"};
         ImGui::SetNextItemWidth((std::min)(ImGui::GetContentRegionAvail().x * .6f, 460.0f));
         if (ImGui::Combo("Preview tile level source", &method, methods, 4)) { Ex.meterMethod = method; VoiceChat::micMeterMethod = method; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only for the preview tile (\"Show my tile even if my opponent has no mod\"), to make its green glow work.\nWindows level meter (default): reads the level Windows keeps for the microphone without opening any stream. This is the only source that did NOT muffle the game audio in testing. On many PCs it reports nothing unless a program is recording, so the green glow may not move.\nMicrophone listener, but not with a Bluetooth microphone: the green glow works with a normal (PC, USB, webcam) microphone. If your microphone is a Bluetooth headset, or the type is not known yet, it uses the Windows level meter instead, so Bluetooth earbuds are never switched to call mode by the preview tile.\nMicrophone listener always: listens to your microphone while the preview tile is on screen (no speakers, nothing sent). With a Bluetooth headset Windows switches it to low-quality call mode and ALL sound is muffled (it does the same for any recording program).\nOpen microphone + speakers: the old way, like a real voice match. It muffles Bluetooth headsets in the same way.\nThis choice only affects the preview tile. In a real match with an opponent who has the original or Pro mod, the voice audio works exactly as in the original mod, whatever is selected here.");
+        if (ImGui::IsItemHovered()) TipShow("Only for the preview tile (\"Show my tile even if my opponent has no mod\"), to make its green glow work.\nWindows level meter (default): reads the level Windows keeps for the microphone without opening any stream. This is the only source that did NOT muffle the game audio in testing. On many PCs it reports nothing unless a program is recording, so the green glow may not move.\nMicrophone listener, but not with a Bluetooth microphone: the green glow works with a normal (PC, USB, webcam) microphone. If your microphone is a Bluetooth headset, or the type is not known yet, it uses the Windows level meter instead, so Bluetooth earbuds are never switched to call mode by the preview tile.\nMicrophone listener always: listens to your microphone while the preview tile is on screen (no speakers, nothing sent). With a Bluetooth headset Windows switches it to low-quality call mode and ALL sound is muffled (it does the same for any recording program).\nOpen microphone + speakers: the old way, like a real voice match. It muffles Bluetooth headsets in the same way.\nThis choice only affects the preview tile. In a real match with an opponent who has the original or Pro mod, the voice audio works exactly as in the original mod, whatever is selected here.");
         ImGui::Spacing();
         using namespace VoiceChat;
         const ImVec4 good(.45f, 1.f, .55f, 1.f), warn(1.f, .65f, .25f, 1.f), plain(.85f, .87f, .9f, 1.f);
@@ -2484,6 +2566,44 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::Spacing();
     }
 
+    // IN-BATTLE TILE POSITION + MY SIDE + the lobby speaking tiles: ONE block shown in two places (VOICE, EFFECTS & TEXT tab, and Latency & Diagnostics); both show and change the same settings
+    static void DrawTilePositionsBlock(const char* where) {
+        ImGui::PushID(where);
+        DrawSidesBlock();
+        ImGui::TextUnformatted("IN-BATTLE TILE POSITION");
+            int tileX = static_cast<int>(std::lround(voiceHudReference.x)), tileY = static_cast<int>(std::lround(voiceHudReference.y));
+            if (ImGui::SliderInt("Left / right", &tileX, 0, 960, "%d")) voiceHudReference.x = static_cast<float>(tileX);
+            if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("Distance of each tile from its screen edge (1920x1080 reference). Higher = further toward the middle. Both players' tiles mirror.");
+            if (ImGui::SliderInt("Up / down", &tileY, 0, 1080, "%d")) voiceHudReference.y = static_cast<float>(tileY);
+            if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("Distance from the top of the screen. Higher = lower on screen.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset##tilepos")) { voiceHudReference = ImVec2(16.5f, 162.5f); Ex.tileAlways = false; SaveAllSettings(); }
+            bool swapTiles = globals::swapTileSides;
+            if (ImGui::Checkbox("Swap my tile side", &swapTiles)) { globals::swapTileSides = swapTiles; SaveAllSettings(); }
+            if (ImGui::IsItemHovered()) TipShow("In a match your tile should be on your own side (P1 = left, P2 = right).\nIf it shows on the opposite side, flip this option.");
+            HotkeyRow("Key: swap my tile side", 68, &Ex.mh.keySwapTiles, "Unassigned by default. The same key is shown on the Extras tab.");
+            { int detect = globals::sideDetect; const char* detectNames[] = {"Automatic (default): game memory, match info only while it is unknown", "Match info at the loading screen only", "Game memory only"};
+              if (ImGui::Combo("Find my side using", &detect, detectNames, 3)) { globals::sideDetect = detect; SaveAllSettings(); }
+              if (ImGui::IsItemHovered()) TipShow("How the mod decides whether you are Player 1 (left) or Player 2 (right).\nGame memory: as always. Match info: also checks the match information when the loading screen starts and uses that.\nIf your tile is still on the wrong side, tick \"Swap my tile side\" below. Does not change anything for other players.");
+              { const auto sn = [](int v) { return v == 0 ? "player 1" : v == 1 ? "player 2" : "unknown"; }; ImGui::TextDisabled("Side now: game memory says %s | match info says %s | in use: %s", sn(resbus::memSlot.load()), sn(VoiceChat::snapshotLocalSlot.load()), sn(VoiceChat::localPlayerSlot.load())); }
+              HotkeyRow("Key: switch how my side is found", 69, &Ex.mh.keySideDetect, "Unassigned by default. The same key is shown on the Extras tab.");
+              bool always = Ex.tileAlways;   // same setting as in the text chat section: changing it in either place changes both
+              if (ImGui::Checkbox("Show my tile even if my opponent has no mod", &always)) { Ex.tileAlways = always; SaveAllSettings(); }
+              { const std::string ts = TileStatusText(); if (!ts.empty()) ImGui::TextDisabled("%s", ts.c_str()); }
+              if (ImGui::IsItemHovered()) TipShow("PREVIEW TILE ONLY. Shows a dummy of your own tile in a fight when your opponent has no voice mod, or has voice turned off.\nIt is not a voice connection: nothing is recorded, sent or played, and no audio stream is opened. The green glow is read from the level meter Windows already keeps for your microphone, which on some PCs reports nothing (then the glow stays off). Other sources for it are in Latency & Diagnostics > AUDIO STATE, but they muffled the game audio in testing.\nIt follows the same size, position and side as the real tile and shows the same states (speaking, muted, voice off, chat icon).\nIt appears only after the loading-screen voice check has finished. When your opponent has the original or Pro mod the REAL tile takes over and this one disappears; the option stays ticked.\nOff by default. Same setting as in the text chat section."); }
+            ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("My side for the tiles"); ImGui::SameLine(ImGui::GetFontSize() * 14.0f);
+            SideKindCombo(kSideTile, ImGui::GetFontSize() * 9.0f, 1);   // the same setting as the Sides drop-down in the header and the list above (it replaces the old 'Preview: my side' choice)
+            { bool keep = Ex.tilePreviewKeep;   // same setting as in the Camera tab (Scene preview section)
+              if (ImGui::Checkbox("Show voice tiles and icons (preview on screen)", &keep)) { Ex.tilePreviewKeep = keep; SaveAllSettings(); }
+              if (ImGui::IsItemHovered()) TipShow("OFF by default. Keeps the tile preview (your tile and a '?' tile for the opponent) on the game screen while this menu is open, so you can place and judge it without the 10 second button.\nSame setting as in the Camera tab, Scene preview section."); }
+            if (ImGui::Button("Preview tile position")) VoiceChat::avatarPreviewUntil = GetTickCount64() + 10000;
+            if (ImGui::IsItemHovered()) TipShow("For 10 seconds shows your tile (with your Steam picture) on your side and a blank '?' tile for the opponent on the other.\nYou can also drag a tile with the left mouse button.");
+            DrawSpeakingTilesSettings();
+        ImGui::PopID();
+    }
+
     static void DrawLatencyAndDiagnosticsTab(const VoiceChat::PeerView& peer, bool inLounge, size_t loungeConnections,
         const std::string& status, const std::string& error) {
         DrawTabPresets(1);
@@ -2524,7 +2644,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             bool debugLog = VoiceChat::voiceDebugLog.load();
             if (ImGui::Checkbox("Detailed voice debug log", &debugLog)) { VoiceChat::voiceDebugLog = debugLog; SaveAllSettings(); }
             LwHere(11, debugLog);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Writes connection/room/audio counters to plugins\\steam_diagnostics.log. Does not record audio.");
+            if (ImGui::IsItemHovered()) TipShow("Writes connection/room/audio counters to plugins\\steam_diagnostics.log. Does not record audio.");
             {
                 if (logPickState.load() == 2) {
                     std::wstring chosen; { std::lock_guard lock(logPickMutex); chosen = logPickResult; }
@@ -2533,18 +2653,18 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 std::wstring custom; { std::lock_guard lock(VoiceChat::debugLogDirMutex); custom = VoiceChat::debugLogDir; }
                 ImGui::TextDisabled("Log file: %s\\steam_diagnostics.log", custom.empty() ? helper::GetCurrentDllDirectory().c_str() : Utf8(custom).c_str());
                 if (ImGui::Button(logPickState.load() == 1 ? "Choose log folder (window open)..." : "Choose log folder...")) PickLogFolder();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick the folder where steam_diagnostics.log is written (for example somewhere easy to find or to share).\nThe log moves to the new folder straight away. Default: next to the mod.");
+                if (ImGui::IsItemHovered()) TipShow("Pick the folder where steam_diagnostics.log is written (for example somewhere easy to find or to share).\nThe log moves to the new folder straight away. Default: next to the mod.");
                 ImGui::SameLine();
                 ImGui::BeginDisabled(custom.empty());
                 if (ImGui::Button("Reset log folder")) ResetDebugLogDir();
                 ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Puts the log back next to the mod (the default folder).");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Puts the log back next to the mod (the default folder).");
                 static char folderText[300]{};
                 ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .60f);
                 if (ImGui::InputTextWithHint("##logfolder", "...or type / paste a folder path and press Enter", folderText, sizeof(folderText), ImGuiInputTextFlags_EnterReturnsTrue)) {
                     SetDebugLogDir(WidenUtf8(folderText)); folderText[0] = 0;
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Alternative to the button: paste a folder path and press Enter. The folder is created if it does not exist.");
+                if (ImGui::IsItemHovered()) TipShow("Alternative to the button: paste a folder path and press Enter. The folder is created if it does not exist.");
             }
             ImGui::Separator();
             ImGui::Spacing();
@@ -2552,25 +2672,25 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         {
             ImGui::TextUnformatted("APPEARANCE");
             MenuThemeCombo("Colour scheme", 0);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Colours of this menu and of pop-up messages (e.g. \"settings saved\"). Text colours change with the scheme so it stays readable.\nProfile tiles and the match-found voice check keep their own colours.");
+            if (ImGui::IsItemHovered()) TipShow("Colours of this menu and of pop-up messages (e.g. \"settings saved\"). Text colours change with the scheme so it stays readable.\nProfile tiles and the match-found voice check keep their own colours.");
             ImGui::SameLine(); ImGui::BeginDisabled(globals::uiTheme == 0); if (ImGui::SmallButton("Reset##menutheme")) { globals::uiTheme = 0; SaveAllSettings(); } ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Back to the default colour scheme (Dark).");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Back to the default colour scheme (Dark).");
             MenuSizeCombo("Menu size", 0);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Size of this menu: Extra small, Small, Medium (default), Large, Extra large or Huge. The same choice is in the bar at the top of the overlay.");
+            if (ImGui::IsItemHovered()) TipShow("Size of this menu: Extra small, Small, Medium (default), Large, Extra large or Huge. The same choice is in the bar at the top of the overlay.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##menusize")) { globals::menuScalePercent = 100; SaveAllSettings(); }
             int transparency = globals::menuTransparencyPercent;
             if (ImGui::SliderInt("Menu transparency", &transparency, 0, 100, "%d%%")) globals::menuTransparencyPercent = std::clamp(transparency, 0, 100);
             if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("0%% = solid menu. Higher values let the game show through the menu background; at 100%% the background is invisible (text and buttons stay). Same as the slider in the bar at the top.");
+            if (ImGui::IsItemHovered()) TipShow("0%% = solid menu. Higher values let the game show through the menu background; at 100%% the background is invisible (text and buttons stay). Same as the slider in the bar at the top.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##menutransparency")) { globals::menuTransparencyPercent = 10; SaveAllSettings(); }
             if (ImGui::TreeNode("OVERLAY WINDOW (remember size, hotkeys, reset header)##ovwin")) {
                 if (ImGui::Checkbox("Remember overlay size and position", &Ex.rememberWin)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default OFF. When ON, the overlay opens at the size and place you last left it, also after restarting the game. Drag the edges or use the full-screen button as usual.");
+                if (ImGui::IsItemHovered()) TipShow("Default OFF. When ON, the overlay opens at the size and place you last left it, also after restarting the game. Drag the edges or use the full-screen button as usual.");
                 OverlayKeysUI();
                 if (ImGui::Button("Reset the header##hdrreset")) { globals::openMenuKey = VK_F1; bindingMenuKey = false; globals::uiTheme = 0; globals::menuScalePercent = 100; globals::menuTransparencyPercent = 10; Ex.tblH = 1; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts the controls in the bar at the top of the overlay back to their defaults: menu key (F1), colour scheme (Dark), menu size (Medium), transparency (10%%) and list height (Tall). Hotkeys for streamer mode, full screen and menu size are not changed.");
+                if (ImGui::IsItemHovered()) TipShow("Puts the controls in the bar at the top of the overlay back to their defaults: menu key (F1), colour scheme (Dark), menu size (Medium), transparency (10%%) and list height (Tall). Hotkeys for streamer mode, full screen and menu size are not changed.");
                 ImGui::TreePop();
             }
             ImGui::Separator();
@@ -2578,17 +2698,17 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             int overlayScale = globals::overlayScalePercent;
             if (ImGui::SliderInt("Overlay scale", &overlayScale, 10, 500, "%d%%")) globals::overlayScalePercent = std::clamp(overlayScale, 10, 500);
             if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Size of the voice overlay: profile tiles, mic/speaker icons, the match-found voice check and pop-up notices.\n100%% is normal; 10%% to 500%%. Ctrl+click the slider to type a value.");
+            if (ImGui::IsItemHovered()) TipShow("Size of the voice overlay: profile tiles, mic/speaker icons, the match-found voice check and pop-up notices.\n100%% is normal; 10%% to 500%%. Ctrl+click the slider to type a value.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##overlayscale")) { globals::overlayScalePercent = 100; SaveAllSettings(); }
             int popTransparency = globals::notifyTransparencyPercent;
             if (ImGui::SliderInt("Pop-up transparency", &popTransparency, 0, 100, "%d%%")) globals::notifyTransparencyPercent = std::clamp(popTransparency, 0, 100);
             if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How see-through the background of pop-up messages is. 0%% = solid (default), 100%% = no background (text only).");
+            if (ImGui::IsItemHovered()) TipShow("How see-through the background of pop-up messages is. 0%% = solid (default), 100%% = no background (text only).");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##poptransparency")) { globals::notifyTransparencyPercent = 0; SaveAllSettings(); }
             bool notifyVoice = globals::notifyVoice;
-            if (ImGui::Checkbox("Show 'player joined / left voice chat' pop-ups", &notifyVoice)) { globals::notifyVoice = notifyVoice; SaveAllSettings(); }
+            if (ImGui::Checkbox("Show 'player joined / left voice chat' pop-ups", &notifyVoice)) { globals::notifyVoice = notifyVoice; SaveAllSettings(); } LwTarget(226);
             static const char* kCorners[] = { "Top right", "Top left", "Bottom right", "Bottom left" };
             const int corner = std::clamp(globals::notifyCorner, 0, 3);
             if (ImGui::BeginCombo("Pop-up position", kCorners[corner])) {
@@ -2601,63 +2721,35 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::SameLine();
             if (ImGui::SmallButton("Test##notify")) QueueNotification("TEST", "This is how pop-up messages look.", static_cast<double>(globals::notifySeconds));
             ImGui::Separator();
-            ImGui::TextUnformatted("IN-BATTLE TILE POSITION");
-            int tileX = static_cast<int>(std::lround(voiceHudReference.x)), tileY = static_cast<int>(std::lround(voiceHudReference.y));
-            if (ImGui::SliderInt("Left / right", &tileX, 0, 960, "%d")) voiceHudReference.x = static_cast<float>(tileX);
-            if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Distance of each tile from its screen edge (1920x1080 reference). Higher = further toward the middle. Both players' tiles mirror.");
-            if (ImGui::SliderInt("Up / down", &tileY, 0, 1080, "%d")) voiceHudReference.y = static_cast<float>(tileY);
-            if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Distance from the top of the screen. Higher = lower on screen.");
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Reset##tilepos")) { voiceHudReference = ImVec2(16.5f, 162.5f); Ex.tileAlways = false; SaveAllSettings(); }
-            bool swapTiles = globals::swapTileSides;
-            if (ImGui::Checkbox("Swap my tile side", &swapTiles)) { globals::swapTileSides = swapTiles; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("In a match your tile should be on your own side (P1 = left, P2 = right).\nIf it shows on the opposite side, flip this option.");
-            HotkeyRow("Key: swap my tile side", 68, &Ex.mh.keySwapTiles, "Unassigned by default. The same key is shown on the Extras tab.");
-            { int detect = globals::sideDetect; const char* detectNames[] = {"Automatic (default): match info online, game memory otherwise", "Match info at the loading screen only", "Game memory only"};
-              if (ImGui::Combo("Find my side using", &detect, detectNames, 3)) { globals::sideDetect = detect; SaveAllSettings(); }
-              if (ImGui::IsItemHovered()) ImGui::SetTooltip("How the mod decides whether you are Player 1 (left) or Player 2 (right).\nGame memory: as always. Match info: also checks the match information when the loading screen starts and uses that.\nIf your tile is still on the wrong side, tick \"Swap my tile side\" below. Does not change anything for other players.");
-              { const auto sn = [](int v) { return v == 0 ? "player 1" : v == 1 ? "player 2" : "unknown"; }; ImGui::TextDisabled("Side now: game memory says %s | match info says %s | in use: %s", sn(resbus::memSlot.load()), sn(VoiceChat::snapshotLocalSlot.load()), sn(VoiceChat::localPlayerSlot.load())); }
-              HotkeyRow("Key: switch how my side is found", 69, &Ex.mh.keySideDetect, "Unassigned by default. The same key is shown on the Extras tab.");
-              bool always = Ex.tileAlways;   // same setting as in the text chat section: changing it in either place changes both
-              if (ImGui::Checkbox("Show my tile even if my opponent has no mod", &always)) { Ex.tileAlways = always; SaveAllSettings(); }
-              { const std::string ts = TileStatusText(); if (!ts.empty()) ImGui::TextDisabled("%s", ts.c_str()); }
-              if (ImGui::IsItemHovered()) ImGui::SetTooltip("PREVIEW TILE ONLY. Shows a dummy of your own tile in a fight when your opponent has no voice mod, or has voice turned off.\nIt is not a voice connection: nothing is recorded, sent or played, and no audio stream is opened. The green glow is read from the level meter Windows already keeps for your microphone, which on some PCs reports nothing (then the glow stays off). Other sources for it are in Latency & Diagnostics > AUDIO STATE, but they muffled the game audio in testing.\nIt follows the same size, position and side as the real tile and shows the same states (speaking, muted, voice off, chat icon).\nIt appears only after the loading-screen voice check has finished. When your opponent has the original or Pro mod the REAL tile takes over and this one disappears; the option stays ticked.\nOff by default. Same setting as in the text chat section."); }
-            const char* sides[] = { "I am Player 1 (left)", "I am Player 2 (right)" };
-            if (ImGui::Combo("Preview: my side", &globals::previewSide, sides, 2)) SaveAllSettings();
-            { bool keep = Ex.tilePreviewKeep;   // same setting as in the Camera tab (Scene preview section)
-              if (ImGui::Checkbox("Show voice tiles and icons (preview on screen)", &keep)) { Ex.tilePreviewKeep = keep; SaveAllSettings(); }
-              if (ImGui::IsItemHovered()) ImGui::SetTooltip("OFF by default. Keeps the tile preview (your tile and a '?' tile for the opponent) on the game screen while this menu is open, so you can place and judge it without the 10 second button.\nSame setting as in the Camera tab, Scene preview section."); }
-            if (ImGui::Button("Preview tile position")) VoiceChat::avatarPreviewUntil = GetTickCount64() + 10000;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("For 10 seconds shows your tile (with your Steam picture) on your side and a blank '?' tile for the opponent on the other.\nYou can also drag a tile with the left mouse button.");
-            DrawSpeakingTilesSettings();
+            DrawTilePositionsBlock("lat");
             ImGui::Separator();
             ImGui::Spacing();
         }
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .60f);
         ImGui::Spacing();
+        if (ImGui::Checkbox("Show the status box on the match-found and loading screens (master switch)##statusbox", &Ex.statusBox)) SaveAllSettings();
+        if (ImGui::IsItemHovered()) TipShow("ON by default. The small box with the voice, text chat, camera and frame data lines for your opponent. Untick it and the whole box is gone on both screens; the single tickboxes below and in the Camera and frame data pages only matter while this is ticked.");
         bool matchupIcon = globals::matchupIconEnabled;
         if (ImGui::Checkbox("Show voice status on loading screen", &matchupIcon)) { globals::matchupIconEnabled = matchupIcon; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("After you accept a match (on the loading screen), shows a small microphone icon:\n"
+        if (ImGui::IsItemHovered()) TipShow("After you accept a match (on the loading screen), shows a small microphone icon:\n"
             "green = opponent has the voice mod (ACTIVE or MUTED), red = opponent has no voice mod.\nNo profile picture or other details are shown.");
         int matchupY = globals::matchupIconYPercent;
         if (ImGui::SliderInt("Loading-screen icon height", &matchupY, 5, 90, "%d%%")) globals::matchupIconYPercent = std::clamp(matchupY, 5, 90);
         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Vertical position of the icon, as a percentage of the screen height (top = 0%%).");
+        if (ImGui::IsItemHovered()) TipShow("Vertical position of the icon, as a percentage of the screen height (top = 0%%).");
         int matchupX = globals::matchupIconXPercent;
         if (ImGui::SliderInt("Loading-screen icon left / right", &matchupX, 0, 100, "%d%%")) globals::matchupIconXPercent = std::clamp(matchupX, 0, 100);
         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Horizontal position of the icon, as a percentage of the screen width (left = 0%%, centre = 50%%, right = 100%%).\nUse \"Preview loading-screen icons\" to see it.");
+        if (ImGui::IsItemHovered()) TipShow("Horizontal position of the icon, as a percentage of the screen width (left = 0%%, centre = 50%%, right = 100%%).\nUse \"Preview loading-screen icons\" to see it.");
         if (ImGui::Button("Preview loading-screen icons")) VoiceChat::matchupPreviewUntil = GetTickCount64() + 12500;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows the icon for a few seconds (active, muted, no voice mod) so you can set its position.");
+        if (ImGui::IsItemHovered()) TipShow("Shows the icon for a few seconds (active, muted, no voice mod) so you can set its position.");
         ImGui::SameLine();
         if (ImGui::Button("Reset##matchup")) { globals::matchupIconEnabled = true; globals::matchupIconYPercent = 6; globals::matchupIconXPercent = 50; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Loading-screen voice check back to default (on, top-middle).");
+        if (ImGui::IsItemHovered()) TipShow("Loading-screen voice check back to default (on, top-middle).");
         ImGui::Spacing();
         bool preCheck = VoiceChat::researchScanEnabled.load();
         if (ImGui::Checkbox("Show voice status on \"Opponent found!\" screen (Pro build only)", &preCheck)) { VoiceChat::researchScanEnabled = preCheck; SaveAllSettings(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip(
+        if (ImGui::IsItemHovered()) TipShow(
             "Before you accept a ranked / quick match, shows the voice icons (listening, mic on or muted, voice disabled) for the opponent.\n\n"
             "How it works: while you are being matched, a low-priority background thread finds the opponent's Steam ID in the game's matchmaking\n"
             "data and sends a tiny voice-status ping on its own channel. It only works if the OPPONENT ALSO RUNS THIS PRO BUILD with this option\n"
@@ -2669,16 +2761,16 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         int earlyY = globals::earlyIconYPercent;
         if (ImGui::SliderInt("Opponent-found icon height", &earlyY, 5, 90, "%d%%")) globals::earlyIconYPercent = std::clamp(earlyY, 5, 90);
         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Vertical position of the icon on the Opponent found screen, as a percentage of the screen height (top = 0%%).");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Vertical position of the icon on the Opponent found screen, as a percentage of the screen height (top = 0%%).");
         int earlyX = globals::earlyIconXPercent;
         if (ImGui::SliderInt("Opponent-found icon left / right", &earlyX, 0, 100, "%d%%")) globals::earlyIconXPercent = std::clamp(earlyX, 0, 100);
         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Horizontal position of the icon on the Opponent found screen (left = 0%%, centre = 50%%, right = 100%%).");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Horizontal position of the icon on the Opponent found screen (left = 0%%, centre = 50%%, right = 100%%).");
         if (ImGui::Button("Preview opponent-found icon")) VoiceChat::earlyPreviewUntil = GetTickCount64() + 10000;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Shows the icon for a few seconds so you can set its position.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Shows the icon for a few seconds so you can set its position.");
         ImGui::SameLine();
         if (ImGui::Button("Reset##early")) { globals::earlyIconYPercent = 6; globals::earlyIconXPercent = 50; SaveAllSettings(); }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Opponent-found icon position back to default (top-middle). The on/off switch above is not changed.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Opponent-found icon position back to default (top-middle). The on/off switch above is not changed.");
         ImGui::EndDisabled();
 
         ImGui::PopItemWidth();
@@ -2697,11 +2789,11 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     if (ImGui::Selectable(p.name, p.name == current)) { globals::jitterStartDelayMs = p.start; globals::jitterStaleTimeoutMs = p.stale; SaveAllSettings(); }
                 ImGui::EndCombo();
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("One-click combinations of the two options below. Original = the original mod's behaviour.\n"
+            if (ImGui::IsItemHovered()) TipShow("One-click combinations of the two options below. Original = the original mod's behaviour.\n"
                 "These apply to lounge / custom-room voice mixing. In a 1v1 match voice is played as it arrives, exactly like the original mod.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##latprofile")) { globals::jitterStartDelayMs = kLatencyProfiles[0].start; globals::jitterStaleTimeoutMs = kLatencyProfiles[0].stale; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the default profile (Original: 40 ms start delay, 200 ms packet gap).");
+            if (ImGui::IsItemHovered()) TipShow("Back to the default profile (Original: 40 ms start delay, 200 ms packet gap).");
             HotkeyRow("Cycle latency profile hotkey", 5, &Ex.latencyKey,
                 "Press this key in game to switch to the next latency profile; a pop-up shows which one is now active.\nNot assigned by default. Backspace while assigning clears it.");
         }
@@ -2715,7 +2807,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("How long incoming voice waits after the first packet before playback starts.\n"
+            TipShow("How long incoming voice waits after the first packet before playback starts.\n"
                 "40 ms is the default (same as the original mod); 30/20 ms are faster but can clip on jittery connections;\n"
                 "40-60 ms gives late packets more time to arrive.");
         }
@@ -2730,7 +2822,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("How long a gap between incoming voice packets can last before the jitter buffer clears\n"
+            TipShow("How long a gap between incoming voice packets can last before the jitter buffer clears\n"
                 "or drops late packets. 200 ms is the default (same as the original mod); 160/120 ms reset faster;\n"
                 "200-300 ms tolerates longer network spikes.");
         }
@@ -2745,14 +2837,14 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("How often the game's player memory is checked by the full frame-data overlay.\n"
+            TipShow("How often the game's player memory is checked by the full frame-data overlay.\n"
                 "Voice-only build: this has NO effect on voice or on player detection, which run on their own fixed timer.\n"
                 "Kept only for compatibility; 50 ms is the default.");
         }
 
         ImGui::Spacing();
         if (ImGui::Button("Reset latency settings")) ResetLatencyDefaults();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Restores only the latency options above (40 ms buffer delay, 200 ms gap timeout, 50 ms poll interval).");
+        if (ImGui::IsItemHovered()) TipShow("Restores only the latency options above (40 ms buffer delay, 200 ms gap timeout, 50 ms poll interval).");
         ImGui::PopItemWidth();
         ImGui::Spacing();
         ImGui::Spacing();
@@ -2776,15 +2868,22 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::Spacing();
         ImGui::Separator();
         if (ImGui::Button("Reset this tab to defaults")) ResetDiagnosticsTab();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts every option on this tab (Latency & Diagnostics) back to its default. Other tabs are not changed.");
+        if (ImGui::IsItemHovered()) TipShow("Puts every option on this tab (Latency & Diagnostics) back to its default. Other tabs are not changed.");
     }
 
 #include "ExtrasUI.h"
+    static void SlowNote(const char* name, double ms) { if (logSlow.on.load() && ms >= 20.0) gfx::LogLine(logSlow, "%s took %.0f ms", name, ms); }
 #include "WebUI.h"
 #include "GfxUI.h"
 #include "MovesetUI.h"
 #include "MatchesUI.h"
 #include "EngineInfoUI.h"
+#include "StageUI.h"
+#include "HitFxSound.h"
+#include "HitFxPics.h"
+#include "HitFxUI.h"
+#include "VfxUI.h"
+#include "HudUI.h"   // HUD ELEMENTS chapter (14)
 #include "EngineNetUI.h"
 #include "FdNetUI.h"
 #include "TourneyUI.h"
@@ -2793,6 +2892,8 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
 #include "LabUI.h"
 #include "UpdWarnUI.h"   // the ! after a game update: one list, the exact place and what to press
 #include "LogWatchUI.h"   // the list of every log, the header icon and its pop-up, the Diagnostics section
+#include "ProcWatchUI.h"   // the list of background features: header icon, pop-up, Diagnostics section, keys
+#include "GameCheckUI.h"   // UPDATES & DIAGNOSTICS > Game check tab
 
     void FlushChatLog() { ChatLogFlushNow(); }   // called when the mod unloads (dllmain.cpp)
 
@@ -2806,15 +2907,66 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         for (int i = 0; i < dd->CmdLists.Size; ++i) { ImDrawList* l = dd->CmdLists[i]; (std::find(lift.begin(), lift.end(), l) != lift.end() ? tail : keep).push_back(l); }
         int k = 0; for (auto* l : keep) dd->CmdLists[k++] = l; for (auto* l : tail) dd->CmdLists[k++] = l;
     }
-    void DrawWebTop() { WebDrawTopNow(); }   // called by the render hook after everything else: browser windows set to "Top"
+    // the middle boxes (frame data): a small R before a control puts that control back to its default (the same look as the other chapters)
+    static bool FdRBtn(bool atDef, const char* def) {
+        ImGui::BeginDisabled(atDef); const bool c = ImGui::SmallButton("R"); ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Back to the default (%s)", def);
+        ImGui::SameLine(0, 4); return c;
+    }
+    static bool FdRSlider(const char* label, float* v, float lo, float hi, float def, const char* fmt) {
+        ImGui::PushID(label); char d[32]; snprintf(d, sizeof d, fmt, def); bool ch = false;
+        if (FdRBtn(std::fabs(*v - def) < 0.0005f, d)) { *v = def; ch = true; }
+        if (ImGui::SliderFloat(label, v, lo, hi, fmt)) ch = true; ImGui::PopID(); return ch;
+    }
+    static bool FdRColor(const char* label, float* c, const float* def) {
+        ImGui::PushID(label); bool ch = false;
+        if (FdRBtn(c[0] == def[0] && c[1] == def[1] && c[2] == def[2], "the original colour")) { c[0] = def[0]; c[1] = def[1]; c[2] = def[2]; ch = true; }
+        if (ImGui::ColorEdit3(label, c)) ch = true; ImGui::PopID(); return ch;
+    }
+    static bool FdRCombo(const char* label, int* v, const char* const* items, int n, int def, float width) {
+        ImGui::PushID(label); bool ch = false;
+        if (FdRBtn(*v == def, items[def])) { *v = def; ch = true; }
+        ImGui::SetNextItemWidth(width); if (ImGui::Combo(label, v, items, n)) ch = true; ImGui::PopID(); return ch;
+    }
+    // the frame data boxes in the middle: hand my side / slot to the overlay and give the boxes their side icon (menu open + mouse near)
+    static void FdSideTick() {
+        auto& h = frameAdvantageHints;
+        h.mySideNow = SideFor(kSideFd, -1); h.mySlotNow = VoiceChat::localPlayerSlot.load(); h.blockDrag = sideMenuOpen;
+        if (isOpen && h.rectFrame >= ImGui::GetFrameCount() - 2) {
+            SideHoverIcon(kSideFd, "fdbox", ImVec2(h.rectMn[0], h.rectMn[1]), ImVec2(h.rectMx[0], h.rectMx[1]), 1);
+            // a second small icon next to it: position and size back to the default (only while the mouse is near the boxes)
+            const ImGuiIO& io = ImGui::GetIO(); const float sz = (std::max)(18.0f, ImGui::GetFontSize() * 1.25f);
+            ImVec2 ip(h.rectMn[0] + 2.0f + sz + 4.0f, h.rectMn[1] - sz - 3.0f); if (ip.y < 2.0f) ip.y = h.rectMn[1] + 2.0f;
+            const bool nearBox = io.MousePos.x >= h.rectMn[0] - 6.0f && io.MousePos.x <= h.rectMx[0] + 6.0f && io.MousePos.y >= ip.y - 6.0f && io.MousePos.y <= h.rectMx[1] + 6.0f;
+            if (nearBox && !sideMenuOpen) {
+                ImGui::SetNextWindowPos(ip); ImGui::SetNextWindowSize(ImVec2(sz + 2.0f, sz + 2.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+                if (ImGui::Begin("##fdreseticon", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove)) {
+                    const ImVec2 p = ImGui::GetCursorScreenPos(); ImGui::InvisibleButton("##fdrb", ImVec2(sz, sz)); const bool hov = ImGui::IsItemHovered();
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    dl->AddRectFilled(p, ImVec2(p.x + sz, p.y + sz), hov ? IM_COL32(40, 120, 90, 235) : IM_COL32(20, 24, 30, 215), sz * 0.22f); dl->AddRect(p, ImVec2(p.x + sz, p.y + sz), IM_COL32(230, 235, 240, 200), sz * 0.22f);
+                    const ImVec2 c(p.x + sz * 0.5f, p.y + sz * 0.5f); dl->PathArcTo(c, sz * 0.26f, 0.8f, 6.0f, 16); dl->PathStroke(IM_COL32(255, 255, 255, 240), 0, 1.6f);   // a round arrow: back to the start
+                    dl->AddTriangleFilled(ImVec2(c.x + sz * 0.26f * 0.7f - 3.0f, c.y - sz * 0.2f), ImVec2(c.x + sz * 0.3f + 2.0f, c.y - sz * 0.05f), ImVec2(c.x + sz * 0.06f, c.y - sz * 0.05f), IM_COL32(255, 255, 255, 240));
+                    if (hov) {
+                        const char* tb = "Middle boxes: back to the default place and size"; ImDrawList* fg = ImGui::GetForegroundDrawList(); const float tfs = ImGui::GetFontSize() * 0.9f; const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(tfs, 10000.0f, 0.0f, tb);
+                        ImVec2 tp(io.MousePos.x + 14.0f, io.MousePos.y + 18.0f); tp.x = (std::max)(2.0f, (std::min)(tp.x, io.DisplaySize.x - ts.x - 14.0f));
+                        fg->AddRectFilled(ImVec2(tp.x - 6.0f, tp.y - 4.0f), ImVec2(tp.x + ts.x + 6.0f, tp.y + ts.y + 4.0f), IM_COL32(18, 22, 28, 245), 4.0f); fg->AddText(ImGui::GetFont(), tfs, tp, IM_COL32(240, 244, 248, 255), tb);
+                    }
+                    if (ImGui::IsItemClicked()) { h.cx = defaultFrameAdvantageHints.cx; h.cy = defaultFrameAdvantageHints.cy; h.cscale = defaultFrameAdvantageHints.cscale; SaveAllSettings(); }
+                }
+                ImGui::End(); ImGui::PopStyleVar(2);
+            }
+        }
+    }
+    void DrawWebTop() { WebDrawTopNow(); FdSideTick(); SideMenuTop(); HudPush(); GcTick(); }   // the side menu of the panel icons is drawn last, above every overlay   // called by the render hook after everything else: browser windows set to "Top"
     void Init(ImGuiIO& io, ImFont* notificationFont) {
         SlowGuard sgWhole("the whole mod frame (menu::Init)");
-        const char* title = globals::voiceOnly ? "T8-VoiceOfDestruction Pro" : globals::appName.c_str();
+        const char* title = globals::voiceOnly ? "T8-VoiceOfDestruction Pro" : "T8-FrameOfDestruction Pro";
         if (!isOpen) VoiceChat::microphoneTest = false;
         if (kv::userSettings && VoiceChat::voiceSettingsDirty.exchange(false)) SaveAllSettings();
         if (kv::userSettings) SettingsFlush(false);
         PollMicrophoneKey(io);
-        { SlowGuard sg("DrawVoiceHUD (tiles)"); DrawVoiceHUD(io, notificationFont); }
+        // (the in-battle voice tile is drawn inside ExtrasFrame, in the same layer as the other tiles: before this it was drawn BEFORE the camera windows and a camera window could cover it)
         DrawLoungeVoiceHUD(io, notificationFont);
         DrawWebWindows(io);
         OvLiveMouseTick(io);
@@ -2830,6 +2982,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         EngNetDraw(io);
         FdNetDraw(io);
         EngInfoDraw(io, notificationFont);
+        EngStageDraw(io, notificationFont);
         static bool announced = false;
         if (!announced) {
             std::string hello = "Module loaded.\nPress " + HotkeyName(globals::openMenuKey) + " to open the menu.";
@@ -2852,11 +3005,19 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         }
         {   // page memory: restart (only when "remember after restart" is ticked) and while playing (F1 off / on)
             static bool pageRestored = false;
-            if (!pageRestored) { pageRestored = true; if (Ex.rememberPage) { currentSection = std::clamp(Ex.lastPage, 0, 11); if (globals::voiceOnly && currentSection == 1) currentSection = 2; } else Ex.lastTab = 0; }
+            if (!pageRestored) { pageRestored = true; if (Ex.rememberPage) { currentSection = std::clamp(Ex.lastPage, 0, 14); if (globals::voiceOnly && currentSection == 1) currentSection = 2; } else Ex.lastTab = 0; }
             if (pageReopen) { pageReopen = false; tabRestore = true; if (!Ex.rememberSession) { if (!globals::voiceOnly) currentSection = 1; Ex.lastTab = 0; } }   // "remember while playing" off: every opening starts on the default page and tab
             if (Ex.lastPage != currentSection) { Ex.lastPage = currentSection; if (Ex.rememberPage) SaveAllSettings(); }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) ImGui::ClosePopupToLevel(0, true);   // Esc closes any pop-up window while the overlay is open
+        {   // a click outside a modal pop-up (rename, delete, edit, update window...) acts as Esc. The one "Setup offered" window waits for an answer, so it is left alone.
+            ImGuiContext& gc = *ImGui::GetCurrentContext();
+            if (ImGui::IsMouseClicked(0) && gc.OpenPopupStack.Size > 0) {
+                const ImGuiPopupData& pd = gc.OpenPopupStack.back();
+                if (pd.Window && (pd.Window->Flags & ImGuiWindowFlags_Modal) && pd.OpenFrameCount < gc.FrameCount - 1 && !pd.Window->Rect().Contains(io.MousePos) && strncmp(pd.Window->Name, "Setup offered", 13) != 0)
+                { io.AddKeyEvent(ImGuiKey_Escape, true); io.AddKeyEvent(ImGuiKey_Escape, false); }   // exactly the same as pressing Esc next frame: each window then resets its own state (a delete question, a rename box...)
+            }
+        }
 
         // Reapply the base theme: resize/fullscreen transitions recreate ImGui.
         {
@@ -2946,26 +3107,30 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         const auto resetBtn = [&](const char* id, bool atDefault, const char* tip) {   // small square "R" = back to the default; only drawn when the value is not the default
             if (atDefault) return false;
             ImGui::PushID(id); const bool hit = ImGui::Button("R", ImVec2(hdrH, hdrH)); ImGui::PopID();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+            if (ImGui::IsItemHovered()) TipShow("%s", tip);
             return hit;
         };
         {   // row 1: the menu key (+ always-visible Reset), colour scheme (+R), a smaller CLOSE on the far right
-            ImGui::SameLine(xKey);
+            const std::string keyLabel = (bindingMenuKey ? std::string("press a key...") : "Menu: " + HotkeyName(globals::openMenuKey)) + "##hdrkey";
+            const float keyBtnW = (std::max)(hdrKeyW, ImGui::CalcTextSize(keyLabel.c_str(), nullptr, true).x * 0.8f + 12.0f * scale);   // grows with a long key such as Ctrl + Alt + F3; the icons move left to make room
+            const float xKeyW = xKR - hdrG - keyBtnW;
+            ImGui::SameLine(xKeyW);
             const float y0 = (std::max)(2.0f * scale, ImGui::GetCursorPosY() - 6.0f * scale);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4 * scale, 1 * scale)); ImGui::SetWindowFontScale(0.8f);
             const float yItem = y0 + (hdrCloseH - hdrH) * 0.5f;                 // one height for every control on this row (set again after each SameLine so none of them can drift by a pixel)
             ImGui::SetCursorPosY(yItem);
             {   // the menu key (same setting as 'Menu key' on the VOICE, TEXT, CAMERA page): click to assign. Reset is always there because this is the main overlay key.
-                if (Ex.lwIcon && xKey - hdrG - hdrH * 3.0f > ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(title).x + 12.0f * scale) { LwHeaderIcon(xKey - hdrG - hdrH * 3.0f, yItem, hdrH); ImGui::SameLine(xKey); ImGui::SetCursorPosY(yItem); }   // log icon right next to the menu key (grey "Logs" while nothing runs, coloured with a number while logs run)
-                const std::string keyLabel = (bindingMenuKey ? std::string("press a key...") : "Menu: " + HotkeyName(globals::openMenuKey)) + "##hdrkey";
-                if (ImGui::Button(keyLabel.c_str(), ImVec2(hdrKeyW, hdrH))) { bindingMenuKey = true; bindingMicrophoneKey = false; bindingExtra = 0; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menu key: click, then press a key (Ctrl / Alt / Shift allowed, Esc cancels)");
+                { const float xPw = xKeyW - (Ex.lwIcon ? 2.0f : 1.0f) * (hdrG + hdrH * 3.0f); if (Ex.pwIcon && xPw > ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(title).x + 12.0f * scale) { PwHeaderIcon(xPw, yItem, hdrH); ImGui::SameLine(xKeyW); ImGui::SetCursorPosY(yItem); } }   // features icon, left of the log icon (only when there is room)
+                if (Ex.lwIcon && xKeyW - hdrG - hdrH * 3.0f > ImGui::GetStyle().WindowPadding.x + ImGui::CalcTextSize(title).x + 12.0f * scale) { LwHeaderIcon(xKeyW - hdrG - hdrH * 3.0f, yItem, hdrH); ImGui::SameLine(xKeyW); ImGui::SetCursorPosY(yItem); }   // log icon right next to the menu key (grey "Logs" while nothing runs, coloured with a number while logs run)
+
+                if (ImGui::Button(keyLabel.c_str(), ImVec2(keyBtnW, hdrH))) { bindingMenuKey = true; bindingMicrophoneKey = false; bindingExtra = 0; }
+                if (ImGui::IsItemHovered()) TipShow("Menu key: %s\nClick, then press a key (Ctrl / Alt / Shift allowed, Esc cancels).", HotkeyName(globals::openMenuKey).c_str());
                 ImGui::SameLine(xKR); ImGui::SetCursorPosY(yItem);
                 if (ImGui::Button("Reset##hdrkeyr", ImVec2(hdrKeyR, hdrH))) { globals::openMenuKey = VK_F1; bindingMenuKey = false; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menu key back to F1");
+                if (ImGui::IsItemHovered()) TipShow("Menu key back to F1");
             }
             ImGui::SameLine(xSl); ImGui::SetCursorPosY(yItem); MenuThemeCombo("##toptheme", hdrSl, true);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Colour scheme");
+            if (ImGui::IsItemHovered()) TipShow("Colour scheme");
             ImGui::SameLine(xR3); ImGui::SetCursorPosY(yItem);
             if (resetBtn("rt", globals::uiTheme == 0, "Reset colour scheme")) { globals::uiTheme = 0; SaveAllSettings(); }
             ImGui::SetWindowFontScale(1.0f); ImGui::PopStyleVar();
@@ -2973,38 +3138,65 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             if (ImGui::Button("CLOSE", ImVec2(hdrCloseW, hdrCloseH))) { isOpen = false; closeAllPopups = true; }
         }
         ImGui::TextDisabled(globals::voiceOnly ? "VOICE CHAT  /  TEKKEN 8" : "TRAINING OVERLAY  /  TEKKEN 8");
+        SideDrawPopup();   // the list behind the gear of the Sides drop-down
+        PwDrawPopups();   // the list behind the features icon
         LwDrawPopups();   // the list behind the log icon, its right-click menu and the "hide the icon?" question
         {   // row 2 (same row as VOICE CHAT / TEKKEN 8): streamer mode, list height, menu size, menu transparency (each with R when changed) and full screen. Same settings as in the chapters; only short hover tips (streamer mode has a list).
             ImGui::SameLine(xSt);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (hdrFs - hdrH) * 0.5f);   // centre the small controls on the text of this row
+            const float hdrRowY = ImGui::GetCursorPosY(); const float hdrRowTextW = ImGui::CalcTextSize(globals::voiceOnly ? "VOICE CHAT  /  TEKKEN 8" : "TRAINING OVERLAY  /  TEKKEN 8").x;
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4 * scale, 1 * scale)); ImGui::SetWindowFontScale(0.8f);
+            // The streamer group sits right against the list-height drop-down (no empty gap), and the SIDES group sits right against the streamer group.
+            const float stBoxW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Streamer").x + 2.0f * scale;
+            // Row 2 is laid out from the right. When the header is too narrow, the three drop-downs and the Sides drop-down shrink together (never below 40%), so the Sides group is always there and nothing overlaps.
+            const float comboW0 = ImGui::CalcTextSize("Sides: Right (P2)").x + 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight() + 4.0f * scale;
+            const float rowLeft = ImGui::GetStyle().WindowPadding.x + hdrRowTextW + 12.0f * scale;
+            const float fixedW = stBoxW + hdrG + hdrSKW + hdrG + hdrH + 3.0f * (hdrG + hdrH) + 2.0f * (hdrG + hdrH) + 8.0f * hdrG;
+            const float varW0 = hdrWL + hdrWS + hdrSl + comboW0;
+            const float shr = std::clamp((hdrX2 - rowLeft - fixedW) / varW0, 0.4f, 1.0f);
+            const float wL = hdrWL * shr, wS = hdrWS * shr, wSl = hdrSl * shr, comboW = comboW0 * shr;
+            const float xSl2 = xR3 - hdrG - wSl, xR2b = xSl2 - hdrG - hdrH, xSz2 = xR2b - hdrG - wS, xR1b = xSz2 - hdrG - hdrH, xLi2 = xR1b - hdrG - wL;
+            const float xSR2 = xLi2 - 2.0f * hdrG - hdrH, xSK2 = xSR2 - hdrG - hdrSKW, xSt2 = xSK2 - hdrG - stBoxW;
+            {   // SIDES: one drop-down ("Sides: Auto") for where MY tile, camera window, controller panel and scoreboard go (Auto / left / right / Custom). The gear (only for Custom) and the R keep their places so nothing jumps or overlaps.
+                const float groupW = comboW + hdrG + hdrH + hdrG + hdrH, xSide = xSt2 - 3.0f * hdrG - groupW;
+                {
+                    ImGui::SameLine(xSide); ImGui::SetCursorPosY(hdrRowY);
+                    SideUniversalCombo("##topsides", comboW, true, true);
+                    if (ImGui::IsItemHovered()) TipShow("Sides: where MY tile, camera window, controller panel and scoreboard go on the game screen. The opponent's go on the other side.\nNow: %s\nAuto follows the side you really stand on. Custom lets each one have its own (the gear opens the list).\nThe same settings as in VOICE, TEXT, CAMERA > Voice, Effects & Text, the Camera tab, the controller section and the scoreboard row.", kSideAll[SideDropIndex()]);
+                    ImGui::SameLine(xSide + comboW + hdrG); ImGui::SetCursorPosY(hdrRowY);
+                    if (SideDropIndex() == 3) SideGear(hdrH); else ImGui::Dummy(ImVec2(hdrH, hdrH));
+                    ImGui::SameLine(xSide + comboW + hdrG + hdrH + hdrG); ImGui::SetCursorPosY(hdrRowY);
+                    if (SideAnyNotAuto()) { if (ImGui::Button("R##topsidesr", ImVec2(hdrH, hdrH))) SideSetAll(0); if (ImGui::IsItemHovered()) TipShow("Every overlay back to Auto"); } else ImGui::Dummy(ImVec2(hdrH, hdrH));
+                }
+            }
+            ImGui::SameLine(xSt2); ImGui::SetCursorPosY(hdrRowY);
             { bool st = Ex.streamer; if (ImGui::Checkbox("Streamer##hdrstream", &st)) { Ex.streamer = st; ExtrasApplyRuntime(); SaveAllSettings(); } if (ImGui::IsItemHovered()) StreamerTooltip(); }
-            ImGui::SameLine(xSK);
+            ImGui::SameLine(xSK2);
             {   // streamer-mode hotkey: a small button (Assign / the key), and an R once a key is assigned
                 const bool bs = bindingExtra == 92;
                 const std::string sk = (bs ? std::string("press...") : Ex.keyStreamer ? HotkeyName(Ex.keyStreamer) : std::string("Assign")) + "##hdrskey";
                 if (ImGui::Button(sk.c_str(), ImVec2(hdrSKW, hdrH))) { bindingExtra = 92; bindingMicrophoneKey = false; bindingMenuKey = false; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip(Ex.keyStreamer ? "Streamer mode key (click to change)" : "Streamer mode key: not assigned (click to set)");
-                ImGui::SameLine(xSR); if (resetBtn("rsk", Ex.keyStreamer == 0 && !bs, "Remove the streamer mode key")) { Ex.keyStreamer = 0; if (bindingExtra == 92) bindingExtra = 0; SaveAllSettings(); }
+                if (ImGui::IsItemHovered()) TipShow(Ex.keyStreamer ? "Streamer mode key (click to change)" : "Streamer mode key: not assigned (click to set)");
+                ImGui::SameLine(xSR2); if (resetBtn("rsk", Ex.keyStreamer == 0 && !bs, "Remove the streamer mode key")) { Ex.keyStreamer = 0; if (bindingExtra == 92) bindingExtra = 0; SaveAllSettings(); }
             }
-            ImGui::SameLine(xLi);
-            TblHCombo("##toplists", hdrWL / ImGui::GetFontSize(), "List height");
-            ImGui::SameLine(xR1); if (resetBtn("rl", Ex.tblH == 1, "Reset list height")) { Ex.tblH = 1; SaveAllSettings(); }
-            ImGui::SameLine(xSz); MenuSizeCombo("##topsize", hdrWS, true);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menu size");
-            ImGui::SameLine(xR2); if (resetBtn("rs", SnapMenuSize(globals::menuScalePercent) == 100, "Reset menu size")) { globals::menuScalePercent = 100; SaveAllSettings(); }
-            ImGui::SameLine(xSl); ImGui::SetNextItemWidth(hdrSl);
+            ImGui::SameLine(xLi2);
+            TblHCombo("##toplists", wL / ImGui::GetFontSize(), "List height");
+            ImGui::SameLine(xR1b); if (resetBtn("rl", Ex.tblH == 1, "Reset list height")) { Ex.tblH = 1; SaveAllSettings(); }
+            ImGui::SameLine(xSz2); MenuSizeCombo("##topsize", wS, true);
+            if (ImGui::IsItemHovered()) TipShow("Menu size");
+            ImGui::SameLine(xR2b); if (resetBtn("rs", SnapMenuSize(globals::menuScalePercent) == 100, "Reset menu size")) { globals::menuScalePercent = 100; SaveAllSettings(); }
+            ImGui::SameLine(xSl2); ImGui::SetNextItemWidth(wSl);
             int topTransp = globals::menuTransparencyPercent;
             if (ImGui::SliderInt("##toptransp", &topTransp, 0, 100, "%d%%")) globals::menuTransparencyPercent = std::clamp(topTransp, 0, 100);
             if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menu transparency");
+            if (ImGui::IsItemHovered()) TipShow("Menu transparency");
             ImGui::SameLine(xR3); if (resetBtn("rtr", globals::menuTransparencyPercent == 10, "Reset transparency")) { globals::menuTransparencyPercent = 10; SaveAllSettings(); }
             ImGui::SameLine(xFs); ImGui::SetCursorPosY(ImGui::GetCursorPosY() - (hdrFsz - hdrH) * 0.5f);   // a little bigger than the others, centred on the same line
             {   // full screen / restore (like a browser window): the overlay fills the screen, press again to go back to the size it had
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 const bool isFull = ImGui::GetWindowWidth() >= maxSize.x - 3 && ImGui::GetWindowHeight() >= maxSize.y - 3;
                 if (ImGui::Button("##fullscr", ImVec2(hdrFsz, hdrFsz))) menuFullToggle = true;
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip(isFull ? "Back to the previous size (or double-click the header)" : "Full screen (or double-click the header)");
+                if (ImGui::IsItemHovered()) TipShow(isFull ? "Back to the previous size (or double-click the header)" : "Full screen (or double-click the header)");
                 ImDrawList* dl = ImGui::GetWindowDrawList(); const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text); const float q = hdrFsz * 0.26f, th = 1.3f * scale; const ImVec2 c(at.x + hdrFsz * 0.5f, at.y + hdrFsz * 0.5f);
                 if (!isFull) dl->AddRect(ImVec2(c.x - q, c.y - q), ImVec2(c.x + q, c.y + q), col, 0, 0, th);
                 else { dl->AddRect(ImVec2(c.x - q, c.y - q * 0.3f), ImVec2(c.x + q * 0.3f, c.y + q), col, 0, 0, th); dl->AddLine(ImVec2(c.x - q * 0.3f, c.y - q), ImVec2(c.x + q, c.y - q), col, th); dl->AddLine(ImVec2(c.x + q, c.y - q), ImVec2(c.x + q, c.y + q * 0.3f), col, th); dl->AddLine(ImVec2(c.x - q * 0.3f, c.y - q), ImVec2(c.x - q * 0.3f, c.y - q * 0.3f), col, th); }
@@ -3037,7 +3229,26 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         if (lwGoSection >= 0) { currentSection = lwGoSection; lwGoSection = -1; }
         lwCurPage = currentSection;   // the log dots on tabs and sections need to know which page is showing   // "Go there" from the log list: open that left-menu page
         // Левая панель навигации (фиксированная ширина)
-        ImGui::BeginChild("Navigation", ImVec2(200 * scale, 0), true);
+        ImGui::BeginChild("NavigationWrap", ImVec2(200 * scale, 0), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);   // the chapter list stays at the top; only the buttons below it scroll
+        {   // quick chapter select: only changes which chapter is shown (the same as pressing its button)
+            static const char* const kChTitles[15] = { "CONSOLE", "TRAINING", "VOICE, TEXT, CAMERA", "MASTER SAVE", "WINDOWS", "UPDATES & DIAGNOSTICS", "GRAPHICS", "MOVESET SELECTOR", "MATCHES & HISTORY", "TOURNAMENT TOOLS", "RESEARCH LAB", "FPS & ENGINE", "STAGE EDITOR", "HIT EFFECTS", "HUD ELEMENTS" };
+            const int curCh = std::clamp(currentSection, 0, 13);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##chaptergo", "Chapters...")) {
+                static const int kChOrder[15] = { 1, 0, 2, 8, 9, 13, 6, 11, 12, 14, 4, 7, 10, 3, 5 };   // the same order as the buttons: HIT EFFECTS right above GRAPHICS
+                for (int oi = 0; oi < 15; ++oi) {
+                    const int ch = kChOrder[oi];
+                    if (globals::voiceOnly && ch == 1) continue;   // the training chapter is not in this package
+                    ImGui::PushID(ch);
+                    if (ImGui::Selectable(kChTitles[ch], ch == curCh)) currentSection = ch;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) TipShow("Pick any chapter from a list. Same as pressing its button below.");
+            }
+
+        ImGui::BeginChild("Navigation", ImVec2(-1, 0), true);
 
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10);
 
@@ -3055,21 +3266,27 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 ImDrawList* dl = ImGui::GetWindowDrawList(); dl->AddCircleFilled(c, fs * 0.42f, IM_COL32(255, 190, 60, 255)); const ImVec2 ts = ImGui::CalcTextSize("!"); dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(30, 24, 10, 255), "!");
                 if (ImGui::IsMouseHoveringRect(ImVec2(c.x - fs * 0.6f, c.y - fs * 0.6f), ImVec2(c.x + fs * 0.6f, c.y + fs * 0.6f)) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_ChildWindows)) {
                     std::string t = std::to_string(nu) + " thing" + (nu == 1 ? "" : "s") + " need attention after the game update:"; for (const auto& u : updIssues) if (u.section == section || section == 5) t += "\n- " + u.what + "\n  Where: " + u.where.substr(0, u.where.find(" (")) + "\n  Open the chapter and press 'Show details'.";
-                    ImGui::SetTooltip("%s", t.c_str());
+                    TipShow("%s", t.c_str());
                 }
             }
         };
         if (globals::voiceOnly) {
-            if (currentSection != 0 && currentSection != 3 && currentSection != 4 && currentSection != 5 && currentSection != 6 && currentSection != 7 && currentSection != 8 && currentSection != 9 && currentSection != 10 && currentSection != 11) currentSection = 2;
+            if (currentSection != 0 && currentSection != 3 && currentSection != 4 && currentSection != 5 && currentSection != 6 && currentSection != 7 && currentSection != 8 && currentSection != 9 && currentSection != 10 && currentSection != 11 && currentSection != 12 && currentSection != 13 && currentSection != 14) currentSection = 2;
             sectionButton("VOICE, TEXT\nCAMERA###sec2", 2, 56);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             sectionButton("MATCHES &\nHISTORY###sec8", 8, 56);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             sectionButton("TOURNAMENT\nTOOLS###sec9", 9, 56);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
+            sectionButton("HIT EFFECTS###sec13", 13);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             sectionButton("GRAPHICS", 6);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             sectionButton("FPS &\nENGINE###sec11", 11, 56);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
+            sectionButton("STAGE EDITOR###sec12", 12);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
+            sectionButton("HUD\nELEMENTS###sec14", 14, 56);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
             sectionButton("WINDOWS", 4);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
@@ -3084,7 +3301,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             sectionButton("CONSOLE", 0);
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
         }
-        if (!globals::voiceOnly) { sectionButton("VOICE, TEXT\nCAMERA###sec2", 2, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("MATCHES &\nHISTORY###sec8", 8, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("TOURNAMENT\nTOOLS###sec9", 9, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("GRAPHICS", 6); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("FPS &\nENGINE###sec11", 11, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("WINDOWS", 4); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("MOVESETS", 7); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("RESEARCH\nLAB###sec10", 10, 56); }
+        if (!globals::voiceOnly) { sectionButton("VOICE, TEXT\nCAMERA###sec2", 2, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("MATCHES &\nHISTORY###sec8", 8, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("TOURNAMENT\nTOOLS###sec9", 9, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("HIT EFFECTS###sec13", 13); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("GRAPHICS", 6); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("FPS &\nENGINE###sec11", 11, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("STAGE EDITOR###sec12", 12); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("HUD\nELEMENTS###sec14", 14, 56); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("WINDOWS", 4); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("MOVESETS", 7); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);sectionButton("RESEARCH\nLAB###sec10", 10, 56); }
 
         // Информация о пути к файлу настроек
         ImGui::Spacing();
@@ -3094,7 +3311,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x);
         ImGui::TextDisabled("Version %s", globals::appVersion.c_str());
         sectionButton("MASTER SAVE", 3);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save your settings under a name, switch setups in one click, share setups, import setups from friends.");
+        if (ImGui::IsItemHovered()) TipShow("Save your settings under a name, switch setups in one click, share setups, import setups from friends.");
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5);
         sectionButton("UPDATES &\nDIAGNOSTICS###sec5", 5, 56);
         {   // a small star on the button when a newer version exists (see the UPDATES page; can be turned off there)
@@ -3104,14 +3321,16 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 const ImVec2 c(b.x - 14 * scale, (a.y + b.y) * 0.5f); const float R = 7 * scale, r = 3 * scale; ImVec2 pts[10];
                 for (int i = 0; i < 10; ++i) { const float an = -1.5707963f + i * 0.6283185f, rr = (i & 1) ? r : R; pts[i] = ImVec2(c.x + cosf(an) * rr, c.y + sinf(an) * rr); }
                 { ImDrawList* sd = ImGui::GetWindowDrawList(); sd->PathClear(); for (int i = 0; i < 10; ++i) sd->PathLineTo(pts[i]); sd->PathFillConcave(IM_COL32(255, 205, 70, static_cast<int>(255 * pulse))); }
-                if (hov) { std::string v; { std::lock_guard lock(updateMutex); v = updateLatest; } ImGui::SetTooltip("A newer version is available%s%s. Open this page for details.", v.empty() ? "" : ": ", v.c_str()); }
-            } else if (hov) ImGui::SetTooltip("Check for updates, how to install and update, and collect your log files into one zip to send.");
+                if (hov) { std::string v; { std::lock_guard lock(updateMutex); v = updateLatest; } TipShow("A newer version is available%s%s. Open this page for details.", v.empty() ? "" : ": ", v.c_str()); }
+            } else if (hov) TipShow("Check for updates, how to install and update, and collect your log files into one zip to send.");
         }
         MasterSaveTick();
         DrawSharePopups();
         DrawUpdatePrompt();
+        TipPanelTick(); FdOppAskTick();   // the "?" panel of a long tip
 
-        ImGui::EndChild(); // Конец левой панели
+        ImGui::EndChild(); // Навигация
+        ImGui::EndChild(); // Конец левой панели (NavigationWrap)
 
         // Разделитель между панелями
         ImGui::SameLine();
@@ -3121,11 +3340,11 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         ImGui::BeginChild("Content", ImVec2(0, 0), true, headerPinned ? (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) : ImGuiWindowFlags_None);   // pinned: the page scrolls inside "ContentBody" below
 
         // Заголовок текущего раздела
-        const char* sectionTitles[] = { "CONSOLE", "TRAINING", "VOICE, TEXT, CAMERA", "MASTER SAVE", "WINDOWS", "UPDATES & DIAGNOSTICS", "GRAPHICS", "MOVESET SELECTOR", "MATCHES & HISTORY", "TOURNAMENT TOOLS", "RESEARCH LAB", "FPS & ENGINE" };
+        const char* sectionTitles[] = { "CONSOLE", "TRAINING", "VOICE, TEXT, CAMERA", "MASTER SAVE", "WINDOWS", "UPDATES & DIAGNOSTICS", "GRAPHICS", "MOVESET SELECTOR", "MATCHES & HISTORY", "TOURNAMENT TOOLS", "RESEARCH LAB", "FPS & ENGINE", "STAGE EDITOR", "HIT EFFECTS", "HUD ELEMENTS" };
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10);
         const float titleY = ImGui::GetCursorPosY();
-        ImGui::TextColored(activeColor, "%s", sectionTitles[std::clamp(currentSection, 0, 11)]);
+        ImGui::TextColored(activeColor, "%s", sectionTitles[std::clamp(currentSection, 0, 14)]);
         {   // small tickboxes on the right (every page). Left pair: what the game may still receive while this overlay is open (applies to ALL pages and tabs). Right pair (not on the Master save page): reopen on the page and tab used last.
             const float yTop = titleY - 9.0f * scale;   // the whole block sits a little higher
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1, 0));
@@ -3133,33 +3352,33 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             const float xBlock = (currentSection != 3 ? ImGui::GetWindowWidth() - 520 * scale : ImGui::GetWindowWidth() - 270 * scale);
             ImGui::SetCursorPos(ImVec2(xBlock, yTop));
             if (ImGui::Checkbox("Block game keyboard + mouse##blockkm", &Ex.blockKM)) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. While the overlay is open, your keyboard and mouse do not control the game (typing in the menu or a browser window presses no game buttons).\nApplies to every page and tab of the overlay.\nThe menu key and the mod's own hotkeys keep working. When the overlay is closed the game gets its keyboard and mouse back.");
+            if (ImGui::IsItemHovered()) TipShow("Default ON. While the overlay is open, your keyboard and mouse do not control the game (typing in the menu or a browser window presses no game buttons).\nApplies to every page and tab of the overlay.\nThe menu key and the mod's own hotkeys keep working. When the overlay is closed the game gets its keyboard and mouse back.");
             const float rowStep = ImGui::GetCursorPosY() - yTop;
             const auto keyLine = [&](const char* tag, int bindId, int* key, float y, const char* what) {   // a tiny "Key: ..." button and an "R" reset button under a tickbox (unassigned by default; the key flips the same switch)
                 ImGui::SetWindowFontScale(0.68f); ImGui::SetCursorPos(ImVec2(xBlock + 20 * scale, y)); ImGui::PushID(tag);
                 const bool binding = bindingExtra == bindId;
                 if (ImGui::SmallButton((binding ? std::string("press a key...") : *key ? HotkeyName(*key) : std::string("Assign")).c_str())) { bindingExtra = bindId; bindingMicrophoneKey = false; bindingMenuKey = false; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default: not assigned. Click, then press the key (or hold Ctrl / Alt / Shift and press it, for example Ctrl + F7) that switches '%s' on / off (the same switch as the tickbox above).\nEsc cancels, Backspace clears. The key also works while the overlay is closed.", what);
+                if (ImGui::IsItemHovered()) TipShow("Default: not assigned. Click, then press the key (or hold Ctrl / Alt / Shift and press it, for example Ctrl + F7) that switches '%s' on / off (the same switch as the tickbox above).\nEsc cancels, Backspace clears. The key also works while the overlay is closed.", what);
                 ImGui::SameLine(0, 4);
                 ImGui::BeginDisabled(*key == 0 && !binding); if (ImGui::SmallButton("R")) { *key = 0; if (bindingExtra == bindId) bindingExtra = 0; SaveAllSettings(); } ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Reset: remove the hotkey (back to not assigned).");
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Reset: remove the hotkey (back to not assigned).");
                 ImGui::PopID(); ImGui::SetWindowFontScale(0.8f);
             };
             keyLine("kmkey", 90, &Ex.keyBlockKM, yTop + rowStep, "Block game keyboard + mouse");
             ImGui::SetCursorPos(ImVec2(xBlock, yTop + 2 * rowStep));
             if (ImGui::Checkbox("Block game controllers##blockpads", &Ex.blockPads)) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default OFF. While the overlay is open, game controllers (XInput and non-XInput) do not control the game: sticks stay centred, no button is pressed.\nApplies to every page and tab of the overlay.\nSome controllers that the game reads in a different way may not be covered.");
+            if (ImGui::IsItemHovered()) TipShow("Default OFF. While the overlay is open, game controllers (XInput and non-XInput) do not control the game: sticks stay centred, no button is pressed.\nApplies to every page and tab of the overlay.\nSome controllers that the game reads in a different way may not be covered.");
             keyLine("padkey", 91, &Ex.keyBlockPads, yTop + 3 * rowStep, "Block game controllers");
             if (currentSection != 3) {
                 ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - 250 * scale, yTop));
                 if (ImGui::Checkbox("Remember page after restart##rempage", &Ex.rememberPage)) { Ex.lastPage = currentSection; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default OFF. For restarting Tekken only: when ON, the next time you start the game the overlay opens on the page and tab you used last.\nWhile the game keeps running, this box does nothing (see the box below).\nIt only changes which page opens first; no settings change.");
+                if (ImGui::IsItemHovered()) TipShow("Default OFF. For restarting Tekken only: when ON, the next time you start the game the overlay opens on the page and tab you used last.\nWhile the game keeps running, this box does nothing (see the box below).\nIt only changes which page opens first; no settings change.");
                 ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - 250 * scale, yTop + rowStep));
                 if (ImGui::Checkbox("Pin header (top stays in view)##pinhdr", &Ex.pinHeader)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. The page title and the tickboxes above the line stay in view while the page below scrolls.\nOFF: the whole page, title included, scrolls together (the old way). Takes effect at once.");
+                if (ImGui::IsItemHovered()) TipShow("Default ON. The page title and the tickboxes above the line stay in view while the page below scrolls.\nOFF: the whole page, title included, scrolls together (the old way). Takes effect at once.");
                 ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - 250 * scale, yTop + 2 * rowStep));
                 if (ImGui::Checkbox("Remember page while playing##remsess", &Ex.rememberSession)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Default ON. While Tekken keeps running: when you close the overlay with F1 (or your menu key) and open it again, it comes back on the same page and tab you left.\nWhen OFF, every time you open the overlay it starts on the default page and the first tab.\nThis never survives a game restart; use the box above for that.");
+                if (ImGui::IsItemHovered()) TipShow("Default ON. While Tekken keeps running: when you close the overlay with F1 (or your menu key) and open it again, it comes back on the same page and tab you left.\nWhen OFF, every time you open the overlay it starts on the default page and the first tab.\nThis never survives a game restart; use the box above for that.");
             }
             ImGui::SetWindowFontScale(1.0f);
             ImGui::PopStyleVar();
@@ -3183,6 +3402,9 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
         case 9: DrawTournamentPage(); break;
         case 10: DrawLabPage(); break;
         case 11: DrawFpsEnginePage(); break;
+        case 12: DrawStagesPage(); break;
+        case 13: DrawHitFxPage(); break;
+        case 14: DrawHudPage(); break;
         case 2: {
             VoiceChat::PeerView peer;
             bool inLounge = false;
@@ -3223,7 +3445,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     {
                         bool ptt = VoiceChat::pttEnabled.load();
                         if (ImGui::Checkbox("Push-to-talk (use the microphone hotkey)", &ptt)) { VoiceChat::pttEnabled = ptt; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: the hotkey mutes / unmutes your microphone (as in the original mod).\nOn: your microphone is only sent while the hotkey is held and Tekken is the active window.");
+                        if (ImGui::IsItemHovered()) TipShow("Off: the hotkey mutes / unmutes your microphone (as in the original mod).\nOn: your microphone is only sent while the hotkey is held and Tekken is the active window.");
                         if (ptt && VoiceChat::microphoneHotkey.load() == 0) ImGui::TextWrapped("Assign a microphone hotkey above, otherwise nothing will be sent.");
                         ImGui::BeginDisabled(!ptt);
                         static constexpr int kHold[] = {0, 150, 250, 400, 600};
@@ -3236,15 +3458,15 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                             ImGui::EndCombo();
                         }
                         ImGui::EndDisabled();
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long your microphone stays open after you release the key, so the end of a word is not cut off.");
+                        if (ImGui::IsItemHovered()) TipShow("How long your microphone stays open after you release the key, so the end of a word is not cut off.");
                     }
                     bool test = VoiceChat::microphoneTest.load();
                     if (ImGui::Button(test ? "Stop microphone test" : "Test microphone / hear myself")) { test = !test; VoiceChat::microphoneTest = test; }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Plays your microphone to YOUR speakers only, to check it. It stops by itself when you close the overlay and at every new match.\nHear-myself buffers played this game session: %llu (0 = the mod never played your microphone back to you).\nIf you hear yourself in a match with this OFF, it comes from Windows (Sound settings > your microphone > Properties > Listen > \"Listen to this device\") or from a headset's own side-tone, not from the mod.", static_cast<unsigned long long>(VoiceChat::monitorPlays.load()));
+                    if (ImGui::IsItemHovered()) TipShow("Plays your microphone to YOUR speakers only, to check it. It stops by itself when you close the overlay and at every new match.\nHear-myself buffers played this game session: %llu (0 = the mod never played your microphone back to you).\nIf you hear yourself in a match with this OFF, it comes from Windows (Sound settings > your microphone > Properties > Listen > \"Listen to this device\") or from a headset's own side-tone, not from the mod.", static_cast<unsigned long long>(VoiceChat::monitorPlays.load()));
                     {
                         bool autoOff = Ex.micTestAutoOff;
                         if (ImGui::Checkbox("Turn the mic test off when a match begins", &autoOff)) { Ex.micTestAutoOff = autoOff; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("ON by default. If \"Test microphone / hear myself\" is still on when a new match loads, it switches itself off, so you do not hear yourself or lose your voice to the opponent by accident.\nYou can still open the overlay during the match and press the test button again whenever you like.\nTurn this off to keep the test running across matches.");
+                        if (ImGui::IsItemHovered()) TipShow("ON by default. If \"Test microphone / hear myself\" is still on when a new match loads, it switches itself off, so you do not hear yourself or lose your voice to the opponent by accident.\nYou can still open the overlay during the match and press the test button again whenever you like.\nTurn this off to keep the test running across matches.");
                     }
                     if (test) ImGui::TextWrapped("Local monitoring only: your microphone is not sent to other participants during this test.");
                     ImGui::TextUnformatted("Microphone level (after gain)");
@@ -3255,10 +3477,10 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .60f);
                         if (ImGui::SliderInt("Microphone gain", &gain, 0, 400, "%d%%")) VoiceChat::microphoneGain = gain;
                         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0-400%% (100%% = original level). Same setting as \"Mic Volume\" on your own row in the player list: moving one moves the other. Higher gain can clip loud speech.");
+                        if (ImGui::IsItemHovered()) TipShow("0-400%% (100%% = original level). Same setting as \"Mic Volume\" on your own row in the player list: moving one moves the other. Higher gain can clip loud speech.");
                         ImGui::SameLine();
                         if (ImGui::SmallButton("Reset##micgain")) { VoiceChat::microphoneGain = 100; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reset the microphone gain to 100%%");
+                        if (ImGui::IsItemHovered()) TipShow("Reset the microphone gain to 100%%");
                         ImGui::TextDisabled("100%% = original level; higher gain can clip loud speech.");
                     }
                     ImGui::TextUnformatted(!enabled ? "Audio disabled" : muted ? "Microphone muted" : "Microphone activates when connected");
@@ -3292,7 +3514,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         " - Mute your microphone (hotkey or the Mute box): muting closes the microphone completely, so the earbuds return to full quality. Unmuting reopens it after a moment.\n"
                         " - In Windows Sound settings > Input, make another microphone the default, or disable the earbuds' headset microphone.\n"
                         " - Or untick 'Voice enabled' (no voice chat at all).";
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", micMuffleTip);
+                    if (ImGui::IsItemHovered()) TipShow("%s", micMuffleTip);
                     VoiceChat::RequestBtProbe(GetTickCount64());
                     if (const auto bt = VoiceChat::BtProbeNow(); bt.known && bt.micBt) {   // the chosen microphone really is a Bluetooth headset
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, .65f, .25f, 1.f));
@@ -3303,7 +3525,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                     ImGui::TextWrapped("Game sound muffled with wireless earbuds? Use another microphone, or mute yourself. Hover for details.");
                     ImGui::PopStyleColor();
                     }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", micMuffleTip);
+                    if (ImGui::IsItemHovered()) TipShow("%s", micMuffleTip);
                     std::string speakerName = "System default";
                     const UINT speakerDevice = VoiceChat::outputDevice.load();
                     for (const auto& dev : speakers) if (dev.id == speakerDevice) speakerName = dev.name;
@@ -3322,7 +3544,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         }
                         ImGui::EndCombo();
                     }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where other players' voices are played. System default follows your Windows default speakers/headset.");
+                    if (ImGui::IsItemHovered()) TipShow("Where other players' voices are played. System default follows your Windows default speakers/headset.");
                     {
                         static constexpr int kChecks[] = {1000, 2000, 3000, 5000, 10000, 30000};
                         static const char* kCheckNames[] = {"1 second", "2 seconds", "3 seconds (default, same as the original mod)", "5 seconds", "10 seconds", "30 seconds"};
@@ -3334,25 +3556,25 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                                 if (ImGui::Selectable(kCheckNames[i], i == pick)) { VoiceChat::deviceCheckMs = kChecks[i]; SaveAllSettings(); }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How often the mod refreshes the lists of microphones and speakers, so a headset you plug in or unplug shows up (or is dropped) by itself.\n"
+                        if (ImGui::IsItemHovered()) TipShow("How often the mod refreshes the lists of microphones and speakers, so a headset you plug in or unplug shows up (or is dropped) by itself.\n"
                             "3 seconds is the original mod's value and the default.\n"
                             "Shorter = a new or removed device is noticed sooner. Longer = fewer checks; each check takes only a few milliseconds, a bit more with Bluetooth devices, "
                             "but a long wait means a headset you replug mid-match can stay silent for up to that long.\n"
                             "Picking a microphone or speaker yourself in the lists above is not affected: that applies at once.");
                         ImGui::SameLine();
                         if (ImGui::SmallButton("Reset##devcheck")) { VoiceChat::deviceCheckMs = 3000; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to 3 seconds (the original mod's value)");
+                        if (ImGui::IsItemHovered()) TipShow("Back to 3 seconds (the original mod's value)");
                     }
                     {
                         int agc = std::clamp(VoiceChat::micAutoGain.load(), 0, VoiceChat::fx::kAutoGainLevels - 1);
                         if (ImGui::BeginCombo("Auto gain (your mic)", VoiceChat::fx::kAutoGain[agc].name)) {
                             for (int i = 0; i < VoiceChat::fx::kAutoGainLevels; ++i) {
                                 if (ImGui::Selectable(VoiceChat::fx::kAutoGain[i].name, i == agc)) { VoiceChat::micAutoGain = i; SaveAllSettings(); }
-                                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", VoiceChat::fx::kAutoGain[i].hint);
+                                if (ImGui::IsItemHovered()) TipShow("%s", VoiceChat::fx::kAutoGain[i].hint);
                             }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("For quiet microphones: automatically raises your voice to a comfortable level.\n"
+                        if (ImGui::IsItemHovered()) TipShow("For quiet microphones: automatically raises your voice to a comfortable level.\n"
                             "It only boosts when you speak (not silence) and never lets your voice clip.\nOff = only the Microphone gain slider is used.");
                     }
                     {
@@ -3360,11 +3582,11 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         if (ImGui::BeginCombo("Auto gain (opponent)", VoiceChat::fx::kAutoGain[agc].name)) {
                             for (int i = 0; i < VoiceChat::fx::kAutoGainLevels; ++i) {
                                 if (ImGui::Selectable(VoiceChat::fx::kAutoGain[i].name, i == agc)) { VoiceChat::micOpponentAutoGain = i; SaveAllSettings(); }
-                                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", VoiceChat::fx::kAutoGain[i].hint);
+                                if (ImGui::IsItemHovered()) TipShow("%s", VoiceChat::fx::kAutoGain[i].hint);
                             }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("For opponents with quiet microphones: automatically raises THEIR voice for you.\n"
+                        if (ImGui::IsItemHovered()) TipShow("For opponents with quiet microphones: automatically raises THEIR voice for you.\n"
                             "Only affects what you hear, nobody else. Each player is levelled separately, silence is not boosted,\n"
                             "and loud voices are never pushed into clipping. Off = their voice plays at its normal level\n"
                             "(the per-player volume slider still works on top of this).");
@@ -3380,16 +3602,16 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                             }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Picking a preset sets pitch, equalizer and effect. You can adjust them afterwards.");
+                        if (ImGui::IsItemHovered()) TipShow("Picking a preset sets pitch, equalizer and effect. You can adjust them afterwards.");
                         int noiseLevel = VoiceChat::micNoiseReduction.load();
                         if (ImGui::Combo("Noise reduction", &noiseLevel, VoiceChat::fx::kNoiseNames, VoiceChat::fx::kNoiseLevels)) { VoiceChat::micNoiseReduction = noiseLevel; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reduces steady background noise (fans, hiss, room noise) from your microphone.");
+                        if (ImGui::IsItemHovered()) TipShow("Reduces steady background noise (fans, hiss, room noise) from your microphone.");
                         int pitchValue = VoiceChat::micPitch.load();
                         if (ImGui::SliderInt("Pitch", &pitchValue, -100, 100, "%d")) VoiceChat::micPitch = pitchValue;
                         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
                         ImGui::SameLine();
                         if (ImGui::Button("Reset##pitch")) { VoiceChat::micPitch = 0; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = normal voice. -100 = one octave lower, +100 = one octave higher.");
+                        if (ImGui::IsItemHovered()) TipShow("0 = normal voice. -100 = one octave lower, +100 = one octave higher.");
                         ImGui::TextUnformatted("Equalizer");
                         int eqLow = VoiceChat::micEqLow.load(), eqMid = VoiceChat::micEqMid.load(), eqHigh = VoiceChat::micEqHigh.load();
                         if (ImGui::SliderInt("Low", &eqLow, -12, 12, "%+d dB")) VoiceChat::micEqLow = eqLow;
@@ -3420,7 +3642,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                             "Softly limits sudden loud sounds in your microphone (shouting, desk bangs, mic pops) before they are sent.\nGentle = only big peaks, Strong = also rounds normal loud speech. Adds no delay.");
                         bool limiter = VoiceChat::micLimiter.load();
                         if (ImGui::Checkbox("Limiter (prevent clipping)", &limiter)) { VoiceChat::micLimiter = limiter; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Smoothly rounds off loud peaks after the Microphone gain stage instead of hard clipping.\nUseful with high gain or auto gain.");
+                        if (ImGui::IsItemHovered()) TipShow("Smoothly rounds off loud peaks after the Microphone gain stage instead of hard clipping.\nUseful with high gain or auto gain.");
                         ImGui::PopItemWidth();
                     }
                     if (ImGui::CollapsingHeader("LISTENING (what you hear)")) {
@@ -3432,7 +3654,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                             "Quick tone change for other players' voices. Adds no delay and does not change what they hear.");
                         bool rxLimit = VoiceChat::rxLimiter.load();
                         if (ImGui::Checkbox("Loud voice protection", &rxLimit)) { VoiceChat::rxLimiter = rxLimit; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Softly limits very loud incoming voices (e.g. a shouting opponent or a hot microphone) so they cannot hurt your ears.\nWorks with the opponent volume slider up to 200%%.");
+                        if (ImGui::IsItemHovered()) TipShow("Softly limits very loud incoming voices (e.g. a shouting opponent or a hot microphone) so they cannot hurt your ears.\nWorks with the opponent volume slider up to 200%%.");
                         ImGui::PopItemWidth();
                         ImGui::Separator();
                         DrawOpponentOnlyHeader(who, scale);
@@ -3441,7 +3663,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                             const std::string oppName = [&] { for (const auto& r : who.rows) if (r.peer.steamId == who.opponent) return PlayerLabel(r); return std::string("opponent"); }();
                             DrawPeerFxEditor(who.opponent, oppName);
                             if (ImGui::Button("Use the opponent settings instead")) VoiceChat::peerFx.Clear(who.opponent);
-                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Removes this player's custom settings so the opponent settings below apply again.");
+                            if (ImGui::IsItemHovered()) TipShow("Removes this player's custom settings so the opponent settings below apply again.");
                         } else {
                         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .60f);
                         int rxPreset = std::clamp(VoiceChat::rxPreset.load(), 0, VoiceChat::fx::kPresetCount - 1);
@@ -3450,16 +3672,16 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                                 if (ImGui::Selectable(VoiceChat::fx::kPresets[i].name, i == rxPreset)) { VoiceChat::ApplyRxPreset(i); SaveAllSettings(); }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make other players sound like a robot, a giant, a chipmunk...\nOnly you hear this. Clean = off.\nPitch shifting adds a small amount of delay to what you hear while it is switched on.");
+                        if (ImGui::IsItemHovered()) TipShow("Make other players sound like a robot, a giant, a chipmunk...\nOnly you hear this. Clean = off.\nPitch shifting adds a small amount of delay to what you hear while it is switched on.");
                         int rxNoise = VoiceChat::rxNoise.load();
                         if (ImGui::Combo("Noise reduction (incoming)", &rxNoise, VoiceChat::fx::kNoiseNames, VoiceChat::fx::kNoiseLevels)) { VoiceChat::rxNoise = rxNoise; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reduces steady background noise (fans, hiss) in other players' voices.");
+                        if (ImGui::IsItemHovered()) TipShow("Reduces steady background noise (fans, hiss) in other players' voices.");
                         int rxPitch = VoiceChat::rxPitch.load();
                         if (ImGui::SliderInt("Pitch (incoming)", &rxPitch, -100, 100, "%d")) VoiceChat::rxPitch = rxPitch;
                         if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
                         ImGui::SameLine();
                         if (ImGui::Button("Reset##rxpitch")) { VoiceChat::rxPitch = 0; SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = normal. -100 = one octave lower, +100 = one octave higher.");
+                        if (ImGui::IsItemHovered()) TipShow("0 = normal. -100 = one octave lower, +100 = one octave higher.");
                         ImGui::TextUnformatted("Equalizer (incoming)");
                         int rLow = VoiceChat::rxEqLow.load(), rMid = VoiceChat::rxEqMid.load(), rHigh = VoiceChat::rxEqHigh.load();
                         if (ImGui::SliderInt("Low##rx", &rLow, -12, 12, "%+d dB")) VoiceChat::rxEqLow = rLow;
@@ -3478,14 +3700,20 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                         ImGui::PopItemWidth();
                         }
                         if (ImGui::Button("Reset listening")) { ResetListening(); SaveAllSettings(); }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts everything in this LISTENING section back to its default (all off).");
+                        if (ImGui::IsItemHovered()) TipShow("Puts everything in this LISTENING section back to its default (all off).");
                         DrawOtherPlayersTabs(who, scale);
                     }
+                    ImGui::Separator();
+                    LwHeader("OVERLAY SIDES, TILE POSITIONS & LOBBY SPEAKING TILES");
+                    if (ImGui::CollapsingHeader("OVERLAY SIDES, TILE POSITIONS & LOBBY SPEAKING TILES##tilepossec")) {   // the same block (and the same settings) as in Latency & Diagnostics
+                        ImGui::Indent(8.0f); DrawTilePositionsBlock("vet"); ImGui::Unindent(8.0f);
+                    }
+                    if (ImGui::IsItemHovered()) TipShow("Where your voice tile goes in a fight, which side you are on, and the speaking tiles in the lobby.\nThe very same settings are in Latency & Diagnostics: changing them in one place changes both.");
                     ImGui::Separator();
                     ImGui::TextWrapped("Use headphones for microphone testing. Voice settings are saved automatically. Missing microphones fall back to the system default.");
                     ImGui::Spacing();
                     if (ImGui::Button("Reset this tab to defaults")) { ResetVoiceTab(); ResetChat(); }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts every option on this tab (Voice, Effects & Text) back to its default: devices, gain, auto gain, effects, pitch, equalizer, noise reduction and the text chat settings. Hotkeys are not changed.");
+                    if (ImGui::IsItemHovered()) TipShow("Puts every option on this tab (Voice, Effects & Text) back to its default: devices, gain, auto gain, effects, pitch, equalizer, noise reduction and the text chat settings. Hotkeys are not changed.");
                     ImGui::EndTabItem();
                 }
                 if (LwTabItem("Camera", tabFlag(3))) { curTab = 3; DrawCameraTab(); ImGui::EndTabItem(); }
@@ -3519,87 +3747,141 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10);
             ImGui::TextDisabled("Changes are saved automatically.");
             FdDrawLogSection();   // only the frame data log lives here; the other logs / the game-close zip are in DIAGNOSTICS, the console log in CONSOLE
+            SectionBar("FRAME DATA / On or off, and where it works");   // sets the master switch and its options apart from the log above
             ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.48f);
 
             ImGui::Indent(10.0f * scale);
             bool tempEnabled = frameAdvantageHints.enabled;
             {   // master switch for all frame data
-                if (ImGui::Checkbox("Frame data ON (master switch)", &frameAdvantageHints.master)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turns ALL frame data on or off: the numbers that fly up after a move, the throw-break timeline and the big numbers in the middle.\nWhen it is off, nothing is shown and nothing is worked out for the screen.\nOn by default.");
+                if (ImGui::Checkbox("Frame data ON (master switch)", &frameAdvantageHints.master)) SaveAllSettings(); LwTarget(200);
+                if (ImGui::IsItemHovered()) TipShow("Turns ALL frame data on or off: the numbers that fly up after a move, the throw-break timeline and the big numbers in the middle.\nWhen it is off, nothing is shown and nothing is worked out for the screen.\nOn by default.");
                 if (!frameAdvantageHints.master) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Frame data is not active.");
+                FdDrawWhenRow("trainwhen");
             }
             FdDrawOnlyOppRow();
             FdDrawAllowRow();
             FdDrawKeysSection();
             ImGui::BeginDisabled(!frameAdvantageHints.master);
             if (ImGui::CollapsingHeader("FRAME DATA LOOK / How easy the numbers are to see", ImGuiTreeNodeFlags_DefaultOpen)) {
-                const char* looks[] = { "Bold and long-lasting (default)", "Original look (as the first mod)", "Extra bold and longer", "Maximum: biggest, boldest, longest", "Subtle and short", "Custom (your own sliders)" };
-                int lk = frameAdvantageHints.look;
-                if (ImGui::Combo("Look", &lk, looks, IM_ARRAYSIZE(looks))) { if (lk <= 4) ApplyLook(lk); else frameAdvantageHints.look = 5; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("One choice sets the size, outline, boldness and how long the numbers stay.\nBold and long-lasting: larger, heavier, stays about 3 seconds. Default.\nOriginal look: exactly as the first mod drew it (thin, fades quickly).\nExtra bold / Maximum: even bigger and slower to fade.\nSubtle and short: smaller and gone sooner.\nMoving any slider below switches this to Custom.\nThe look is used by the numbers that fly up AND works together with the middle numbers below, so you can have both.");
+                const char* looks[] = { "Bold and long-lasting (default)", "Original look (as the first mod)", "Extra bold and longer", "Maximum: biggest, boldest, longest", "Subtle and short", "Custom (your own sliders)", "Off (no flying numbers)" };
+                int lk = frameAdvantageHints.enabled ? frameAdvantageHints.look : 6;   // Off = the same switch as 'Enable Frame Advantage Hints' (FRAME ADVANTAGE section)
+                if (ImGui::Combo("Look", &lk, looks, IM_ARRAYSIZE(looks))) {
+                    if (lk == 6) SetFrameAdvantageEnabled(false);
+                    else { SetFrameAdvantageEnabled(true); if (lk <= 4) ApplyLook(lk); else frameAdvantageHints.look = 5; SaveAllSettings(); }
+                }
+                if (!frameAdvantageHints.enabled) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "The flying numbers are OFF. The other training features (throw timeline, middle numbers) still work.");
+                if (ImGui::IsItemHovered()) TipShow("One choice sets the size, outline, boldness and how long the numbers stay.\nBold and long-lasting: larger, heavier, stays about 3 seconds. Default.\nOriginal look: exactly as the first mod drew it (thin, fades quickly).\nExtra bold / Maximum: even bigger and slower to fade.\nSubtle and short: smaller and gone sooner.\nMoving any slider below switches this to Custom.\nThe look is used by the numbers that fly up AND works together with the middle numbers below, so you can have both.");
                 ImGui::BeginDisabled(frameAdvantageHints.legacyFade);
                 if (ImGui::SliderFloat("Stays fully visible", &frameAdvantageHints.holdSeconds, 0.0f, 8.0f, "%.1f s")) { frameAdvantageHints.look = 5; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long each number stays solid before it starts to fade. Measured in seconds, so it is the same at any frame rate.");
+                if (ImGui::IsItemHovered()) TipShow("How long each number stays solid before it starts to fade. Measured in seconds, so it is the same at any frame rate.");
                 if (ImGui::SliderFloat("Fade-out time", &frameAdvantageHints.fadeSeconds, 0.1f, 6.0f, "%.1f s")) { frameAdvantageHints.look = 5; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the fade at the end takes. The number keeps rising while it fades.");
+                if (ImGui::IsItemHovered()) TipShow("How long the fade at the end takes. The number keeps rising while it fades.");
                 if (ImGui::SliderFloat("Boldness", &frameAdvantageHints.boldness, 0.0f, 3.0f, "%.1f")) { frameAdvantageHints.look = 5; SaveAllSettings(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the strokes of the numbers thicker. 0 = normal.");
+                if (ImGui::IsItemHovered()) TipShow("Makes the strokes of the numbers thicker. 0 = normal.");
                 ImGui::EndDisabled();
                 if (frameAdvantageHints.legacyFade) ImGui::TextDisabled("The original look fades by its own Fade Speed (below), so these three are greyed out.");
+                ImGui::Spacing(); ImGui::TextDisabled("Move the flying numbers (the ring stays where it is). 0 = as it is now.");
+                if (OvRSlider("Left / right##fdnoffx", &frameAdvantageHints.numOffX, -400, 400, 0, "%d px")) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("Moves the number to the left (minus) or right (plus). In pixels at a 1080p screen; it scales with your screen. Use it when a number covers the HIGH / MID / LOW word of the game.");
+                if (OvRSlider("Up / down##fdnoffy", &frameAdvantageHints.numOffY, -400, 400, 0, "%d px")) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("Moves the number up (minus) or down (plus). In pixels at a 1080p screen; it scales with your screen.");
+                ImGui::Spacing();
+                if (ImGui::BeginTabBar("fdfxtabs")) {
+                  for (int sd = 0; sd < 2; ++sd) {
+                    if (!ImGui::BeginTabItem(sd == 0 ? "Player 1 side##fdfxp1" : "Player 2 side##fdfxp2")) continue;
+                    int& nfxv = sd == 0 ? frameAdvantageHints.numFx : frameAdvantageHints.numFx2; int& rfxv = sd == 0 ? frameAdvantageHints.ringFx : frameAdvantageHints.ringFx2; int& fxsv = sd == 0 ? frameAdvantageHints.fxStrength : frameAdvantageHints.fxStrength2;
+                    const std::string sx = sd == 0 ? "a" : "b";
+                    ImGui::TextDisabled(sd == 0 ? "Effects for the numbers of player 1 (the default is how it looks now: the number rises, the ring grows)" : "The same options for the numbers of player 2");
+                    static const char* const nfx[] = {"Rise (default)", "Pop", "Swoosh sideways (right)", "Shake", "Wave", "Fall", "Slam", "Spiral", "Swoosh sideways (left)", "Bounce", "Flicker", "Zoom up", "Shrink away", "Heartbeat", "Zigzag"};
+                    ImGui::SetNextItemWidth(240); if (ImGui::Combo(("Number effect##fdnfx" + sx).c_str(), &nfxv, nfx, IM_ARRAYSIZE(nfx))) SaveAllSettings();
+                    if (ImGui::IsItemHovered()) TipShow("How the number moves while it is on screen, on top of rising.\nPop: starts big and settles.\nSwoosh sideways (right / left): sweeps to that side as it fades.\nShake: a short tremble.\nWave: sways left and right.\nFall: drops down instead of floating up.\nSlam: lands big with a jolt.\nSpiral: circles as it rises.\nBounce: hops up and down.\nFlicker: the number blinks.\nZoom up: grows as it fades.\nShrink away: gets smaller as it fades.\nHeartbeat: swells in beats.\nZigzag: swings left and right in sharp turns.\nTip: use right on one side and left on the other so the numbers sweep apart.");
+                    ImGui::SameLine(); ImGui::BeginDisabled(nfxv == 0); if (ImGui::SmallButton(("R##fdnfxr" + sx).c_str())) { nfxv = 0; SaveAllSettings(); } ImGui::EndDisabled();
+                    static const char* const rfx[] = {"Grow (default)", "Pulse", "Double ring", "Shrink onto the number", "Burst with sparks", "Spinning dashes", "Shockwave", "Triple ring", "Glow", "Orbiting dots", "Flash"};
+                    { static const char* shp[] = {"Circle (default)", "Star", "Heart", "Diamond", "Square", "Triangle", "Hexagon", "Sparkle", "Pentagon", "Octagon", "Plus", "Six-point star"}; int& shv = sd ? frameAdvantageHints.ringShape2 : frameAdvantageHints.ringShape;
+                      ImGui::SetNextItemWidth(240); if (ImGui::Combo(("Ring shape##fdrsh" + sx).c_str(), &shv, shp, IM_ARRAYSIZE(shp))) SaveAllSettings();
+                      if (ImGui::IsItemHovered()) TipShow("The shape of the ring around the number (a circle by default). The ring effect below (pulse, double ring, burst ...) works on any shape. Only when the hit ring is on, under HIT RINGS.");
+                      ImGui::SameLine(); ImGui::BeginDisabled(shv == 0); if (ImGui::SmallButton(("R##fdrshr" + sx).c_str())) { shv = 0; SaveAllSettings(); } ImGui::EndDisabled(); }
+                    ImGui::SetNextItemWidth(240); if (ImGui::Combo(("Ring effect##fdrfx" + sx).c_str(), &rfxv, rfx, IM_ARRAYSIZE(rfx))) SaveAllSettings();
+                    if (ImGui::IsItemHovered()) TipShow("How the ring around the number behaves (only when the hit ring is on, under HIT RING).\nPulse: the ring breathes.\nDouble / Triple ring: more rings follow the first.\nShrink onto the number: starts wide and closes in.\nBurst with sparks: short lines fly out of the ring.\nSpinning dashes: a dashed ring that turns.\nShockwave: a thin ring that races outward.\nGlow: a wide soft ring behind it.\nOrbiting dots: three dots circle on the ring.\nFlash: starts thick and bright, then thins.");
+                    ImGui::SameLine(); ImGui::BeginDisabled(rfxv == 0); if (ImGui::SmallButton(("R##fdrfxr" + sx).c_str())) { rfxv = 0; SaveAllSettings(); } ImGui::EndDisabled();
+                    if (OvRSlider(("Effect strength##fdfxs" + sx).c_str(), &fxsv, 10, 300, 100, "%d%%")) SaveAllSettings();
+                    if (ImGui::IsItemHovered()) TipShow("How strong the effects are: 100 = normal, lower = gentler, higher = bigger movement.");
+                    static int lastSample[2] = {0, 0}; static bool keepSample[2] = {false, false}; static double nextSample[2] = {0, 0};
+                    if (ImGui::SmallButton(("Show a sample (+8)##fdsm0" + sx).c_str())) { lastSample[sd] = 0; overlay::SpawnSampleNumber(0, sd); nextSample[sd] = ImGui::GetTime() + 2.6; }
+                    ImGui::SameLine(); if (ImGui::SmallButton(("Show a sample (-13)##fdsm1" + sx).c_str())) { lastSample[sd] = 1; overlay::SpawnSampleNumber(1, sd); nextSample[sd] = ImGui::GetTime() + 2.6; }
+                    ImGui::SameLine(); if (ImGui::SmallButton(("Show a sample (+1)##fdsm2" + sx).c_str())) { lastSample[sd] = 2; overlay::SpawnSampleNumber(2, sd); nextSample[sd] = ImGui::GetTime() + 2.6; }
+                    if (ImGui::IsItemHovered()) TipShow("Sends one number up from the middle of the screen so you can see the look, the place and the effects without a fight. It uses this side's effects. It only shows when frame data is on and allowed here (see 'Use frame data in').");
+                    ImGui::Checkbox(("Keep showing samples while this menu is open##fdkeep" + sx).c_str(), &keepSample[sd]);
+                    if (ImGui::IsItemHovered()) TipShow("Repeats the last sample you pressed every 2.6 seconds while the menu is open, so you can change the sliders and watch. It stops when you close the menu or untick this.");
+                    if (keepSample[sd] && ImGui::GetTime() >= nextSample[sd]) { overlay::SpawnSampleNumber(lastSample[sd], sd); nextSample[sd] = ImGui::GetTime() + 2.6; }
+                    ImGui::EndTabItem();
+                  }
+                  ImGui::EndTabBar();
+                }
+                if (ImGui::Checkbox("Show the sample numbers in front of the menu##fdfrontfly", &frameAdvantageHints.frontFly)) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("ON (default): sample numbers (and the ring) are drawn on top of this menu while it is open, so you can see them. OFF: they stay behind the menu. In a fight nothing changes.");
             }
             if (ImGui::CollapsingHeader("CENTRE NUMBERS / Big numbers below the life bars")) {
                 auto& h = frameAdvantageHints;
                 ImGui::EndDisabled(); FdDrawCentreMaster(); ImGui::BeginDisabled(!frameAdvantageHints.master);   // the master switch again, right here (it is the same switch as at the top of the chapter)
                 if (ImGui::Checkbox("Show the big numbers in the middle", &h.centre)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Two boxes just below the life bars: player 1 on the left, player 2 on the right,\nwith HIGH / MID / LOW under each.\nOff by default. It works on its own or together with the numbers that fly up.\nNot shown in the menus: only in a match.");
+                if (ImGui::IsItemHovered()) TipShow("Two boxes just below the life bars: player 1 on the left, player 2 on the right,\nwith HIGH / MID / LOW under each.\nOff by default. It works on its own or together with the numbers that fly up.\nNot shown in the menus: only in a match.");
+                ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("My box is on the side"); ImGui::SameLine(); SideKindCombo(kSideFd, ImGui::GetFontSize() * 9, 6);
+                if (ImGui::IsItemHovered()) TipShow("Which side of the screen MY box (the numbers of my own moves) is drawn on. Auto follows the side you really stand on, also after the sides switch. Player 1 = left, Player 2 = right. The same setting as 'Frame data boxes' in the header Sides drop-down. Only changes your own screen.");
                 ImGui::BeginDisabled(!h.centre);
+                { static const char* const tagModes[] = { "P1 / P2 (default)", "Player 1 / Player 2", "Off" };
+                  ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Tag on each box"); ImGui::SameLine();
+                  if (FdRCombo("##fdtag", &h.cTag, tagModes, IM_ARRAYSIZE(tagModes), defaultFrameAdvantageHints.cTag, ImGui::GetFontSize() * 11)) SaveAllSettings();
+                  if (ImGui::IsItemHovered()) TipShow("A small clear tag in the top corner of each middle box: P1 on the left box, P2 on the right box (by the side of the screen, not by who you are), so you can see which side you are on when the sides switch during a match.\nChoose 'P1 / P2' (default), 'Player 1 / Player 2' or 'Off'. R = back to the default."); }
                 ImGui::Spacing(); ImGui::TextDisabled("Details list");
                 if (ImGui::Checkbox("More details in the middle (a list of the latest moves)", &h.cDetail)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off by default. A small table of the latest moves of both players between the two boxes. The two boxes move apart by themselves to make room; you can still resize and move everything.\nColumns: player and move number, character, hit height, startup, state (block / hit ...), frames.\nBlock / hit / damage / active columns are not available yet.");
+                if (ImGui::IsItemHovered()) TipShow("Off by default. A small table of the latest moves of both players between the two boxes. The two boxes move apart by themselves to make room; you can still resize and move everything.\nColumns: player and move number, character, hit height, startup, state (block / hit ...), frames.\nBlock / hit / damage / active columns are not available yet.");
                 ImGui::BeginDisabled(!h.cDetail);
                 { static const char* const colNames[6] = { "Move", "Character", "Type", "Startup", "State", "Frames" };
                   for (int c = 0; c < 6; ++c) { bool on = (h.cCols >> c) & 1; if (ImGui::Checkbox(colNames[c], &on)) { h.cCols = on ? (h.cCols | (1 << c)) : (h.cCols & ~(1 << c)); SaveAllSettings(); } if (c < 5) ImGui::SameLine(); } }
                 { static const char* const detModes[] = { "Carried over from the last match (default)", "Starts empty in each new match" };
                   ImGui::SetNextItemWidth(380.0f); if (ImGui::Combo("The detail list in the middle", &h.cDetailMode, detModes, IM_ARRAYSIZE(detModes))) SaveAllSettings();
-                  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only matters when the detail list above is switched on.\nCarried over: the latest moves of the last match are still there when the next match or a warm-up starts.\nStarts empty: every new match or warm-up begins with an empty list."); }
+                  if (ImGui::IsItemHovered()) TipShow("Only matters when the detail list above is switched on.\nCarried over: the latest moves of the last match are still there when the next match or a warm-up starts.\nStarts empty: every new match or warm-up begins with an empty list."); }
                 ImGui::EndDisabled();
                 ImGui::Separator();
                 { const bool tenOn = overlay::fdPreviewUntil > GetTickCount64();
                   if (ImGui::Button(tenOn ? "Close the preview" : "Preview (10 s)")) overlay::fdPreviewUntil = tenOn ? 0 : GetTickCount64() + 10000; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows the numbers for 10 seconds (also with the tickbox above off) so you can see the place, size and colours. A real match replaces it.");
+                if (ImGui::IsItemHovered()) TipShow("Shows the numbers for 10 seconds (also with the tickbox above off) so you can see the place, size and colours. A real match replaces it.");
                 ImGui::SameLine(); ImGui::Checkbox("Keep the preview on", &h.previewKeep);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The preview stays on until you untick this or a real match starts (then the real numbers take its place). Not remembered after a restart.");
-                if (ImGui::Button("Reset the middle numbers")) { const FrameAdvantageHints d{}; h.centre = d.centre; h.cx = d.cx; h.cy = d.cy; h.cscale = d.cscale; h.cHold = d.cHold; h.cBoxMode = d.cBoxMode; h.cDetailMode = d.cDetailMode; h.cDetail = d.cDetail; h.cCols = d.cCols; h.cFont = d.cFont; h.cBg = d.cBg; h.cSame = d.cSame; h.cFromStart = d.cFromStart; h.previewKeep = false; overlay::fdPreviewUntil = 0; for (int i = 0; i < 3; ++i) { h.cFill[i] = d.cFill[i]; h.cLabelFill[i] = d.cLabelFill[i]; h.cText[i] = d.cText[i]; } SaveAllSettings(); }
+                if (ImGui::Checkbox("Show the preview in front of the menu##fdfrontbox", &h.frontBox)) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("ON: the sample boxes are drawn on top of this menu while it is open, so you can see them. OFF (default): they stay behind the menu. It only affects the menu being open; in a fight nothing changes.");
+                if (ImGui::IsItemHovered()) TipShow("The preview stays on until you untick this or a real match starts (then the real numbers take its place). Not remembered after a restart.");
+                if (ImGui::Button("Reset the middle numbers")) { const FrameAdvantageHints d{}; h.centre = d.centre; h.cx = d.cx; h.cy = d.cy; h.cscale = d.cscale; h.cHold = d.cHold; h.cBoxMode = d.cBoxMode; h.cDetailMode = d.cDetailMode; h.cDetail = d.cDetail; h.cCols = d.cCols; h.cFont = d.cFont; h.cTag = d.cTag; h.cBg = d.cBg; h.cSame = d.cSame; h.cFromStart = d.cFromStart; h.previewKeep = false; overlay::fdPreviewUntil = 0; for (int i = 0; i < 3; ++i) { h.cFill[i] = d.cFill[i]; h.cLabelFill[i] = d.cLabelFill[i]; h.cText[i] = d.cText[i]; } SaveAllSettings(); }
                 ImGui::EndDisabled(); ImGui::EndDisabled(); FdDrawCentreKeys(); ImGui::BeginDisabled(!frameAdvantageHints.master); ImGui::BeginDisabled(!h.centre);
                 ImGui::Separator(); ImGui::TextDisabled("The two number boxes");
                 if (ImGui::Checkbox("Show the boxes from the start of the match", &h.cFromStart)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("ON (default): the boxes appear when a match starts (loading screen / first round) and show a dash until the first move.\nOFF: a box appears only after that side's first move.\nThey are never shown in the main menu.");
-                if (ImGui::SliderFloat("Size", &h.cscale, 0.3f, 3.0f, "%.2f x")) SaveAllSettings();
-                if (ImGui::SliderFloat("Left / right", &h.cx, 0.05f, 0.95f, "%.3f")) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("0.5 is exactly the middle of the screen.");
-                if (ImGui::SliderFloat("Up / down", &h.cy, 0.02f, 0.95f, "%.3f")) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Higher number = lower on the screen. About 0.17 sits just below the life bars.");
+                if (ImGui::IsItemHovered()) TipShow("ON (default): the boxes appear when a match starts (loading screen / first round) and show a dash until the first move.\nOFF: a box appears only after that side's first move.\nThey are never shown in the main menu.");
+                if (FdRSlider("Size", &h.cscale, 0.3f, 3.0f, defaultFrameAdvantageHints.cscale, "%.2f x")) SaveAllSettings();
+                if (FdRSlider("Left / right", &h.cx, 0.05f, 0.95f, defaultFrameAdvantageHints.cx, "%.3f")) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("0.5 is exactly the middle of the screen.");
+                if (FdRSlider("Up / down", &h.cy, 0.02f, 0.95f, defaultFrameAdvantageHints.cy, "%.3f")) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("Higher number = lower on the screen. About 0.17 sits just below the life bars.");
                 ImGui::Checkbox("Drag it with the mouse", &h.cDrag);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("While this menu is open, hold the left mouse button on the numbers (a sample is shown) and move them.\nThe place is saved when you let go. Not remembered after a restart, so it cannot get in the way later.");
+                if (ImGui::IsItemHovered()) TipShow("While this menu is open, hold the left mouse button on the numbers (a sample is shown) and move them.\nThe place is saved when you let go. Not remembered after a restart, so it cannot get in the way later.");
                 { static const char* const boxModes[] = { "Disappear after a while (default)", "Stay until the next move", "Stay until the next move, but start empty in a new match" };
-                  ImGui::SetNextItemWidth(380.0f); if (ImGui::Combo("The two number boxes", &h.cBoxMode, boxModes, IM_ARRAYSIZE(boxModes))) SaveAllSettings();
-                  if (ImGui::IsItemHovered()) ImGui::SetTooltip("What happens to the numbers in the two boxes.\nDisappear after a while: each number goes away after the time below (default).\nStay until the next move: the last number stays, even into the next match.\nStay ... start empty: the same, but a new match or warm-up starts with empty boxes."); }
+                  if (FdRCombo("The two number boxes", &h.cBoxMode, boxModes, IM_ARRAYSIZE(boxModes), defaultFrameAdvantageHints.cBoxMode, 380.0f)) SaveAllSettings();
+                  if (ImGui::IsItemHovered()) TipShow("What happens to the numbers in the two boxes.\nDisappear after a while: each number goes away after the time below (default).\nStay until the next move: the last number stays, even into the next match.\nStay ... start empty: the same, but a new match or warm-up starts with empty boxes."); }
                 ImGui::BeginDisabled(h.cBoxMode != 0);
-                if (ImGui::SliderFloat("Stays for", &h.cHold, 0.5f, 15.0f, "%.1f s")) SaveAllSettings();
+                if (FdRSlider("Stays for", &h.cHold, 0.5f, 15.0f, defaultFrameAdvantageHints.cHold, "%.1f s")) SaveAllSettings();
                 ImGui::EndDisabled();
                 ImGui::Separator(); ImGui::TextDisabled("Colours and font");
                 if (ImGui::Checkbox("Colours like the flying numbers", &h.cSame)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("ON (default): each number has the colour of its value (big plus, small plus, punishable minus ... the same colours you set under COLORS / Frame advantage),\nand HIGH / MID / LOW have the colour of their hit ring (set under HIT RINGS). Change those there and the middle numbers follow.\nOFF: the number and label colours below are used.");
+                if (ImGui::IsItemHovered()) TipShow("ON (default): each number has the colour of its value (big plus, small plus, punishable minus ... the same colours you set under COLORS / Frame advantage),\nand HIGH / MID / LOW have the colour of their hit ring (set under HIT RINGS). Change those there and the middle numbers follow.\nOFF: the number and label colours below are used.");
                 ImGui::BeginDisabled(h.cSame);
-                if (ImGui::ColorEdit3("Text colour", h.cText)) SaveAllSettings();
+                if (FdRColor("Text colour", h.cText, defaultFrameAdvantageHints.cText)) SaveAllSettings();
                 ImGui::EndDisabled();
-                if (ImGui::ColorEdit3("Number box colour", h.cFill)) SaveAllSettings();
-                if (ImGui::ColorEdit3("HIGH / MID / LOW box colour", h.cLabelFill)) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The first version had blue boxes: set the number box to 26 / 133 / 230 and this one to 18 / 92 / 179, and untick 'Colours like the flying numbers', to get that look back.");
-                if (ImGui::SliderFloat("Box opacity", &h.cBg, 0.1f, 1.0f, "%.2f")) SaveAllSettings();
+                if (FdRColor("Number box colour", h.cFill, defaultFrameAdvantageHints.cFill)) SaveAllSettings();
+                if (FdRColor("HIGH / MID / LOW box colour", h.cLabelFill, defaultFrameAdvantageHints.cLabelFill)) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("The first version had blue boxes: set the number box to 26 / 133 / 230 and this one to 18 / 92 / 179, and untick 'Colours like the flying numbers', to get that look back.");
+                if (FdRSlider("Box opacity", &h.cBg, 0.1f, 1.0f, defaultFrameAdvantageHints.cBg, "%.2f")) SaveAllSettings();
                 const char* fonts[] = { "Overlay font", "Impact", "Arial Black", "Segoe UI Bold", "Verdana Bold" };
-                if (ImGui::Combo("Font", &h.cFont, fonts, IM_ARRAYSIZE(fonts))) SaveAllSettings();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The extra fonts only work if Windows has them; otherwise the overlay font is used.");
+                if (FdRCombo("Font", &h.cFont, fonts, IM_ARRAYSIZE(fonts), defaultFrameAdvantageHints.cFont, 240.0f)) SaveAllSettings();
+                if (ImGui::IsItemHovered()) TipShow("The extra fonts only work if Windows has them; otherwise the overlay font is used.");
                 ImGui::EndDisabled();
             }
             FdDrawOnlineSection();
@@ -3609,9 +3891,26 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             const char* throwStyles[] = { "Detailed", "Compact", "Minimal" };
             if (ImGui::Combo("Throw Card Style", &frameAdvantageHints.throwCardStyle, throwStyles, IM_ARRAYSIZE(throwStyles))) SaveAllSettings();
             if (ImGui::SliderFloat("Throw Card Duration", &frameAdvantageHints.throwCardDuration, 1.0f, 15.0f, "%.1f s")) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Time after the result, including fade-out. Later animation updates do not restart it.");
+            if (ImGui::IsItemHovered()) TipShow("Time after the result, including fade-out. Later animation updates do not restart it.");
             if (ImGui::SliderFloat("Throw Card Fade-out", &frameAdvantageHints.throwCardFade, 0.0f, 3.0f, "%.1f s")) SaveAllSettings();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fade during the final seconds of the duration. Zero disables fading. Limited to the card duration.");
+            if (ImGui::IsItemHovered()) TipShow("Fade during the final seconds of the duration. Zero disables fading. Limited to the card duration.");
+            ImGui::TextDisabled("Size, place and see-through of the cards (defaults = as before)");
+            if (OvRSlider("Size of the cards##thsz", &frameAdvantageHints.throwSize, 40, 300, 100, "%d%%")) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("100 = the normal size. The cards grow around the middle of the screen.");
+            if (OvRSlider("Left / right##thx", &frameAdvantageHints.throwOffX, -50, 50, 0, "%d%%")) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("Moves both cards left (minus) or right (plus), in percent of the screen width. 0 = centred.");
+            if (OvRSlider("Up / down##thy", &frameAdvantageHints.throwOffY, -50, 50, 0, "%d%%")) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("Moves both cards up (minus) or down (plus), in percent of the screen height. 0 = the normal place.");
+            if (OvRSlider("Opacity of the cards##tho", &frameAdvantageHints.throwOpacity, 5, 100, 100, "%d%%")) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("How solid the whole card is (text and background). 100 = as before.");
+            if (OvRSlider("Background opacity##thb", &frameAdvantageHints.throwBg, 0, 100, 88, "%d%%")) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("Only the dark box behind the text. 88 = as before; 0 shows just the text and the bars.");
+            if (ImGui::SmallButton("Show sample cards##thprev")) overlay::SpawnSampleThrow();
+            if (ImGui::IsItemHovered()) TipShow("Shows two sample cards (one BROKEN on the player 1 side, one FAILED on the player 2 side) with the style, size, place and opacity above. 'Show Throw Break Timeline' must be ticked. A real throw replaces them.");
+            ImGui::SameLine(); ImGui::Checkbox("Keep showing them while this menu is open##thkeep", &overlay::throwPreviewKeep);
+            if (ImGui::Checkbox("Show the sample cards in front of the menu##thfront", &frameAdvantageHints.frontThrow)) SaveAllSettings();
+            if (ImGui::IsItemHovered()) TipShow("ON (default): the sample cards are drawn on top of this menu while it is open. OFF: they stay behind it. It only affects the menu being open; in a fight nothing changes.");
+            if (ImGui::IsItemHovered()) TipShow("Shows the sample cards again as soon as they fade, while the menu is open, so you can change the sliders and watch. It stops when you close the menu or untick this.");
             ImGui::TextWrapped("Break buttons are revealed only after BROKEN or FAILED.");
             ImGui::EndDisabled();
             }
@@ -3626,7 +3925,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             if (ImGui::Checkbox("Lock text and ring to world position", &frameAdvantageHints.lockToWorld))
                 SaveAllSettings();
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("New hints rise from the original impact / attack point in world space.\nCamera motion changes their screen position. Without world data (TEST), uses screen-space flight.");
+                TipShow("New hints rise from the original impact / attack point in world space.\nCamera motion changes their screen position. Without world data (TEST), uses screen-space flight.");
             }
 
             ImGui::BeginDisabled(frameAdvantageHints.lockToWorld);
@@ -3639,7 +3938,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 SaveAllSettings();
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Impact point on hit/block; attack hitbox on whiff.\nWithout position data (including TEST), uses screen center.");
+                TipShow("Impact point on hit/block; attack hitbox on whiff.\nWithout position data (including TEST), uses screen center.");
             }
             ImGui::EndDisabled();
 
@@ -3668,7 +3967,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 SetFrameAdvantageFlySpeed(tempFlySpeed);
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Initial upward speed: game world units per frame when world-locked, pixels per frame otherwise.");
+                TipShow("Initial upward speed: game world units per frame when world-locked, pixels per frame otherwise.");
             }
 
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10);
@@ -3678,7 +3977,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
                 SetFrameAdvantageFadeSpeed(tempFadeSpeed);
             }
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Only used by the Original look. The other looks use 'Stays fully visible' and 'Fade-out time' above.");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Only used by the Original look. The other looks use 'Stays fully visible' and 'Fade-out time' above.");
 
             ImGui::EndDisabled();
             }
@@ -3792,7 +4091,7 @@ static void HotkeyRow(const char* label, int id, int* key, const char* tip);   /
             if (ImGui::CollapsingHeader("SYSTEM / Diagnostics & defaults")) {
             bool debugLog = VoiceChat::voiceDebugLog.load();
             if (ImGui::Checkbox("Detailed voice debug log", &debugLog)) { VoiceChat::voiceDebugLog = debugLog; SaveAllSettings(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Writes connection/room/audio counters to plugins/steam_diagnostics.log. Does not record audio.");
+            if (ImGui::IsItemHovered()) TipShow("Writes connection/room/audio counters to plugins/steam_diagnostics.log. Does not record audio.");
             if (ImGui::Checkbox("Show diagnostic information", &frameAdvantageHints.debugInfo)) SaveAllSettings();
             ImGui::TextWrapped("Restore all overlay preferences to their default values. The reset is saved immediately.");
 

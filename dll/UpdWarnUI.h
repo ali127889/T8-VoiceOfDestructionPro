@@ -11,6 +11,8 @@ static uint64_t updAt = 0;
 static bool updOpen[16] = {};
 
 static std::string UpdStamp() { return offStampNow.empty() ? std::string("?") : offStampNow; }
+static std::string VfxGameStamp() { return UpdStamp(); }   // for the VISUAL EFFECTS tab (saved moves are tied to the game build)
+static int VfxMovesNeedCheck(std::vector<std::string>* names);   // VfxUI.h
 static void UpdRefresh() {
     const uint64_t now = GetTickCount64();
     if (updAt && now - updAt < 1000) return;   // once a second is plenty
@@ -84,6 +86,18 @@ static void UpdRefresh() {
             updIssues.push_back(u);
         }
     }
+    // HIT EFFECTS > VISUAL EFFECTS: saved moves that were made for an older game build
+    {
+        std::vector<std::string> nm; const int n = VfxMovesNeedCheck(&nm);
+        if (n > 0 && !UpdIgnored("vfxmoves:" + st)) {
+            UpdIssue u; u.section = 13; u.key = "vfxmoves:" + st; u.tab = "VISUAL EFFECTS";
+            u.what = std::to_string(n) + " saved visual-effects move(s) were made for an older game version.";
+            u.where = "HIT EFFECTS > VISUAL EFFECTS > the amber bar at the top (MOVES THAT NEED CHECKING)";
+            u.fix = "An update can rename or change effects. Switch visual effects ON, play the move once: when every effect of the move shows up again the warning goes away by itself. Or open the amber bar and press 'It is fine', 'Ignore for this game version', 'Switch it off' or 'Delete' on each move.";
+            for (const auto& x : nm) u.list.push_back(x);
+            updIssues.push_back(u);
+        }
+    }
     // GRAPHICS: game functions the engine part could not find
     if (t8e::GetMods() && !t8e::Failed()) {
         std::string names; int n = 0; std::vector<std::string> list;
@@ -130,7 +144,7 @@ static void DrawUpdIssues(int section) {   // the list of what is wrong in one c
         ImGui::PopTextWrapPos();
         if (u.tryBox) { AlDrawBar("updal", false); }
         if (u.findBtn) AlDrawFind();
-        if (u.watchBtn) { if (ImGui::SmallButton("Update the rows")) { int l = 0; LabUpdateOlderRows(&l); } Tip("Moves the saved watch-list rows to this game version where that is safe. Rows it cannot work out stay amber."); }
+        if (u.watchBtn) { if (ImGui::SmallButton("Update the rows")) { int l = 0; LabUpdateOlderRows(&l); } Tip("Moves the saved watch-list rows to this game version where that is safe. Rows it cannot work out stay amber.");  ImGui::SameLine(); LabDrawDeleteOlder("updbanner"); }
         if (u.mvsBtn) { ImGui::BeginDisabled(MvsBusy() || !MvsExeOk()); if (ImGui::SmallButton("Update the moveset engine's addresses now")) MvsUpdateBuildJob(); ImGui::EndDisabled(); Tip("Lets the moveset engine find its addresses again in this game version (a few seconds). The same as 'Update for this game version' in MOVESETS > Setup & help. It does not rebuild your movesets."); }
         if (u.tryBox) { if (ImGui::Checkbox("Try the old addresses on this game build (read-only, checked)##updtry", &Ex.tryOld)) SaveAllSettings(); Tip("ON by default. The readers use the address file even though it was made for an older game build. Every value is checked before it is used; a wrong one shows nothing instead of a wrong number."); }
         if (ImGui::SmallButton("Go there")) UpdGo(u); Tip("Opens the tab where this is. If the Research Lab says 'Tick the box', tick 'Allow the lab to read the game's memory' first."); ImGui::SameLine();

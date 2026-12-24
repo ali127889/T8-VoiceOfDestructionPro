@@ -13,7 +13,7 @@ namespace Offsets = unreal::Offsets;
 using ProjectionHook = Hook<void(void* viewInfo, uint8_t aspectRatioAxisConstraint, void*, void*), 5>;
 constexpr uintptr_t ViewInfoFOV = 0x30;
 constexpr uintptr_t ViewInfoAspectRatio = 0x48;
-constexpr float MinFov = 5.0f, MaxFov = 150.0f;
+constexpr float MinFov = 5.0f, MaxFov = 500.0f;   // the menu limits this to 200 unless 'unlimited' is ticked
 constexpr uintptr_t ViewInfoConstrainFlags = 0x4C; // bit 0 = bConstrainAspectRatio
 
 FovChanger::FovChanger(GameThread& gameThread, void* calculateProjectionMatrixGivenView)

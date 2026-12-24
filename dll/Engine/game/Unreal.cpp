@@ -77,6 +77,11 @@ static std::string NameToString(const void* name)
     return result;
 }
 
+std::string NameToText(const void* fname)
+{
+    return NameToString(fname);
+}
+
 std::string GetName(const UObject* object)
 {
     return object ? NameToString(reinterpret_cast<const uint8_t*>(object) + NamePrivate) : std::string();
@@ -435,6 +440,26 @@ float GetWidgetRenderOpacity(UObject* widget)
     } params { -1.0f };
     static FunctionRef ref { "Widget", "GetRenderOpacity" };
     CallFunction(widget, ref, &params);
+    return params.ReturnValue;
+}
+
+UObject* GetWidgetParent(UObject* widget)
+{
+    struct {
+        UObject* ReturnValue;
+    } params { nullptr };
+    static FunctionRef ref { "Widget", "GetParent" };
+    CallFunction(widget, ref, &params);
+    return params.ReturnValue;
+}
+
+bool IsWidgetInViewport(UObject* userWidget)
+{
+    struct {
+        bool ReturnValue;
+    } params { false };
+    static FunctionRef ref { "UserWidget", "IsInViewport" };
+    CallFunction(userWidget, ref, &params);
     return params.ReturnValue;
 }
 

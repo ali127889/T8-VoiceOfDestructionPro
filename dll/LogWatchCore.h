@@ -43,9 +43,10 @@ static int LwScope(int page, const char* tab, const char* header, std::string* n
     int worst = -1, n = 0;
     for (int i = 0; i < lwMetaN; ++i) {
         const LwMeta& m = lwMeta[i]; if (!m.on) continue;
-        if (page >= 0 && m.page != page) continue;
+        const bool alsoStage = page == 12 && m.page == 11 && std::strcmp(m.name, "Engine & FPS log") == 0;   // that log also covers the stage looks: it shows in the STAGE EDITOR chapter too (its LOG section)
+        if (page >= 0 && m.page != page && !alsoStage) continue;
         if (tab) { bool hit = false; for (const char* t : m.tabs) if (t && LwSame(tab, t)) hit = true; if (!hit) continue; }
-        if (header && !(m.header && LwSame(header, m.header))) continue;
+        if (header && !(m.header && LwSame(header, m.header)) && !(alsoStage && LwSame(header, "LOG"))) continue;
         ++n; if (m.cost > worst) worst = m.cost;
         if (names) { if (!names->empty()) *names += ", "; *names += m.name; }
     }
@@ -56,7 +57,7 @@ static void LwBadge(ImVec2 c, float r, int page, const char* tab, const char* he
     LwDot(ImGui::GetWindowDrawList(), c, r, LwCostU32(worst));
     if (ImGui::IsMouseHoveringRect(ImVec2(c.x - r - 2, c.y - r - 2), ImVec2(c.x + r + 2, c.y + r + 2)) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_ChildWindows)) {
         std::string names; LwScope(page, tab, header, &names, nullptr);
-        ImGui::SetTooltip("%d log(s) running here: %s.\nHeaviest: %s.\n(turquoise = light, amber = medium, red = heavy)\nClick the log icon at the top of the overlay for the list.", n, names.c_str(), kLwCostName[worst]);
+        TipShow("%d log(s) running here: %s.\nHeaviest: %s.\n(turquoise = light, amber = medium, red = heavy)\nClick the log icon at the top of the overlay for the list.", n, names.c_str(), kLwCostName[worst]);
     }
 }
 static void LwBarDot(const char* headerLabel) {   // right after a CollapsingHeader whose section holds a log (the LAST item drawn must be the header)
@@ -84,12 +85,30 @@ static void LwChapterDot(int section) {   // right after a left-menu chapter but
 static void LwHere(int id, bool on) {
     ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax(); const float fs = ImGui::GetFontSize();
     const int cost = (id >= 0 && id < lwMetaN) ? lwMeta[id].cost : 1;
+    const float off = (tipQFrame == ImGui::GetFrameCount() && std::fabs(tipQItemX - mx.x) < 1.0f && tipQRightX > mx.x) ? (tipQRightX - mx.x) : 0.0f;   // the ? is already there: the dot goes right of it
     if (on) {
-        LwDot(dl, ImVec2(mx.x + fs * 0.7f, (mn.y + mx.y) * 0.5f), fs * 0.3f, LwCostU32(cost));
-        if (ImGui::IsMouseHoveringRect(ImVec2(mx.x + fs * 0.2f, mn.y), ImVec2(mx.x + fs * 1.2f, mx.y)))
-            ImGui::SetTooltip("This log is running (%s: %s).\n(turquoise = light, amber = medium, red = heavy)\nThe log icon at the top of the overlay lists every log that is running.", kLwCostName[cost], cost == 0 ? "a few lines now and then" : cost == 1 ? "about a line a second" : "many lines or extra measuring; switch it off after your test");
+        LwDot(dl, ImVec2(mx.x + off + fs * 0.7f, (mn.y + mx.y) * 0.5f), fs * 0.3f, LwCostU32(cost));
+        tipDotFrame = ImGui::GetFrameCount(); tipDotItemX = mx.x; tipDotRightX = mx.x + off + fs * 1.05f;   // a "?" drawn after the dot starts right of it
+        if (ImGui::IsMouseHoveringRect(ImVec2(mx.x + off + fs * 0.2f, mn.y), ImVec2(mx.x + off + fs * 1.2f, mx.y)))
+            TipShow("This log is running (%s: %s).\n(turquoise = light, amber = medium, red = heavy)\nThe log icon at the top of the overlay lists every log that is running.", kLwCostName[cost], cost == 0 ? "a few lines now and then" : cost == 1 ? "about a line a second" : "many lines or extra measuring; switch it off after your test");
     }
     const uint64_t now = GetTickCount64();
+    if (lwGoId == id) {
+        if (now < lwGoUntil) { ImGui::SetScrollHereY(0.3f); lwFlashId = id; lwFlashUntil = now + 3000; }
+        lwGoId = -1;
+    }
+    if (lwFlashId == id) {
+        if (now < lwFlashUntil) {
+            const float k = 0.5f + 0.5f * std::sin(static_cast<float>(now % 1000) * 6.2831853f / 1000.0f);
+            dl->AddRect(ImVec2(mn.x - 3, mn.y - 2), ImVec2(mx.x + 3, mx.y + 2), IM_COL32(255, 196, 40, static_cast<int>(120 + 135 * k)), 3.0f, 0, 2.0f);
+        } else lwFlashId = -1;
+    }
+}
+
+// Call right after ANY tickbox that "Go there" can walk to (the LAST item drawn must be that tickbox): scrolls to it and outlines it, no dot.
+static void LwTarget(int id) {
+    if (lwGoId != id && lwFlashId != id) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax(); const uint64_t now = GetTickCount64();
     if (lwGoId == id) {
         if (now < lwGoUntil) { ImGui::SetScrollHereY(0.3f); lwFlashId = id; lwFlashUntil = now + 3000; }
         lwGoId = -1;
@@ -127,4 +146,5 @@ static int LwApplyAll(int mode);   // mode 1: light + medium, 2: every log
 static void LwMarkNow();   // "mark this moment": a MARK line into the black box and every running log
 static void LwArm();   // starts the auto-off timer (when one is chosen)
 static void DrawLogWatchSection();   // the "Logs: what is running" section of the Diagnostics tab
+static void PwKeyAll(); static void PwKeyHeavy(); static void PopKeyMute(); static void DrawProcWatchSection(); static std::string PwSummaryText();   // ProcWatchUI.h: the background features list (keys, Diagnostics section, summary line)
 static std::string LwSummaryText();   // one line for the Diagnostics text

@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <format>
 #include <chrono>
+#include "Emoji.h"
+#include "HitFxCore.h"
 
 namespace overlay {
     static double TimelineTime() {
@@ -18,11 +20,14 @@ namespace overlay {
         double resolved = -1;
     };
     std::array<TimedThrowTimeline, 2> throwTimelines;
+    bool throwPreviewKeep = false;
+    static double throwPreviewT0 = -1;   // when the sample cards were started (< 0 = none)
 
     void UpdateThrowTimeline(int side, const ThrowTimeline& timeline) {
         if (!menu::frameAdvantageHints.master || fdOnlineBlocked) return;
         if (side < 0 || side >= 2) return;
         auto& timed = throwTimelines[side];
+        if (timeline.visible && throwPreviewT0 >= 0) throwPreviewT0 = -1;   // a real throw: the sample is over
         if (!timeline.visible || !timed.data.visible || timeline.event_frame != timed.data.event_frame)
             timed.resolved = -1;
         if (timeline.visible && timeline.result != ThrowTimeline::Result::Pending && timed.resolved < 0)
@@ -30,16 +35,32 @@ namespace overlay {
         timed.data = timeline;
     }
 
+    void SpawnSampleThrow() {   // sample cards for both sides: one BROKEN (player 1 side) and one FAILED (player 2 side), to try the style, size, place and opacity
+        static int serial = 0; ++serial; const double now = TimelineTime(); throwPreviewT0 = now;
+        for (int side = 0; side < 2; ++side) {
+            ThrowTimeline t; t.visible = true; t.defender_p1 = side == 0; t.ground = true; t.input_origin = ThrowTimeline::InputOrigin::Buffered; t.buttons = side == 0 ? 1 : 2;
+            t.event_frame = -1000 - serial * 2 - side; t.result = side == 0 ? ThrowTimeline::Result::Broken : ThrowTimeline::Result::Failed;
+            t.startup = 12; t.observed_frames = 14; t.input_frame = 6; t.break_frame = side == 0 ? 9 : -1; t.animation_frame = 13; t.window_frames = 10; t.windows.push_back({ 4, 14 });
+            throwTimelines[side].data = t; throwTimelines[side].resolved = now;
+        }
+    }
+    static void ThrowPreviewTick() {   // restarts the sample cards while 'keep' is ticked and the menu is open; a real throw replaces them
+        if (throwPreviewT0 < 0) return;
+        const double dur = std::clamp(menu::frameAdvantageHints.throwCardDuration, 1.0f, 15.0f);
+        if (TimelineTime() - throwPreviewT0 > dur + 0.4) { if (throwPreviewKeep && menu::isOpen) SpawnSampleThrow(); else throwPreviewT0 = -1; }
+    }
+
     void ClearThrowTimelines() { throwTimelines = {}; }
 
     void DrawThrowTimelines(ImGuiIO& io, ImFont* font) {
         if (!menu::frameAdvantageHints.throwTimeline) return;
-        auto* draw = ImGui::GetWindowDrawList();
+        ThrowPreviewTick();
         const auto& settings = menu::frameAdvantageHints;
+        auto* draw = (menu::isOpen && settings.frontThrow) ? ImGui::GetForegroundDrawList() : ImGui::GetWindowDrawList();
         const int style = std::clamp(settings.throwCardStyle, 0, 2);
         const float logicalWidth = style == 0 ? 620.0f : style == 1 ? 460.0f : 360.0f;
         const float height = style == 0 ? 136.0f : style == 1 ? 106.0f : 68.0f;
-        const float scale = std::min(std::clamp(io.DisplaySize.x / 1920.0f, 0.5f, 2.0f), io.DisplaySize.x / (logicalWidth + 24.0f));
+        const float scale = std::min(std::clamp(io.DisplaySize.x / 1920.0f, 0.5f, 2.0f), io.DisplaySize.x / (logicalWidth + 24.0f)) * (std::clamp(settings.throwSize, 40, 300) / 100.0f);   // 'Size of the cards' (100 = as before)
         const float width = logicalWidth * scale;
         for (int side = 0; side < 2; ++side) {
             const auto& timed = throwTimelines[side];
@@ -48,15 +69,15 @@ namespace overlay {
             const float duration = std::clamp(settings.throwCardDuration, 1.0f, 15.0f);
             const float fade = std::clamp(settings.throwCardFade, 0.0f, duration);
             if (!data.visible || age >= duration) continue;
-            const float alpha = fade > 0 ? static_cast<float>(std::clamp((duration - age) / fade, 0.0, 1.0)) : 1.0f;
+            const float alpha = (fade > 0 ? static_cast<float>(std::clamp((duration - age) / fade, 0.0, 1.0)) : 1.0f) * (std::clamp(settings.throwOpacity, 5, 100) / 100.0f);
             const auto color = [alpha](int r, int g, int b, int a = 255) {
                 return IM_COL32(r, g, b, static_cast<int>(a * alpha));
             };
-            const float x = (io.DisplaySize.x - width) * 0.5f;
-            const float y = std::min(io.DisplaySize.y * 0.70f, io.DisplaySize.y - (2 * height + 22) * scale) + side * (height + 10) * scale;
+            const float x = (io.DisplaySize.x - width) * 0.5f + io.DisplaySize.x * settings.throwOffX / 100.0f;
+            const float y = std::min(io.DisplaySize.y * 0.70f, io.DisplaySize.y - (2 * height + 22) * scale) + side * (height + 10) * scale + io.DisplaySize.y * settings.throwOffY / 100.0f;
             const auto accent = data.result == ThrowTimeline::Result::Broken ? color(122, 255, 213) :
                 data.result == ThrowTimeline::Result::Failed ? color(255, 82, 122) : color(64, 222, 255);
-            draw->AddRectFilled(ImVec2(x, y), ImVec2(x + width, y + height * scale), color(12, 17, 26, 225), 9 * scale);
+            draw->AddRectFilled(ImVec2(x, y), ImVec2(x + width, y + height * scale), color(12, 17, 26, static_cast<int>(255 * std::clamp(settings.throwBg, 0, 100) / 100.0f)), 9 * scale);
             draw->AddRectFilled(ImVec2(x, y + 10 * scale), ImVec2(x + 3 * scale, y + (height - 10) * scale), accent, scale);
             const auto text = [&](float dx, float dy, const std::string& value, ImU32 tint, float size = 18.0f) {
                 draw->AddText(font, size * scale, ImVec2(x + dx * scale, y + dy * scale), tint, value.c_str());
@@ -158,6 +179,7 @@ namespace overlay {
         ImColor color;
         float outlineThickness; // ��������� ������� �������
         ImColor outlineColor;   // � ���� �������
+        int side = -1;   // 0 / 1 = the player whose number this is (sets which effects apply)
         int ringType = -1;
         bool worldLocked = false;
         std::optional<WorldPoint> worldOrigin;
@@ -273,7 +295,7 @@ namespace overlay {
         const std::string& hitType, const std::optional<WorldPoint>& worldOrigin, bool publication) {
         if (!menu::frameAdvantageHints.master || fdOnlineBlocked) return 0;
         const uint64_t id = NextVisualId();
-        if (!menu::frameAdvantageHints.enabled) {
+        if (!menu::frameAdvantageHints.enabled) {   // the flying numbers are off
             return id;
         }
 
@@ -333,9 +355,22 @@ namespace overlay {
         return id;
     }
 
+    static void LogFx(int side, bool sample) {   // one line in the frame data log for each number that uses a non-default effect: which side it was given and which effects that side uses
+        const auto& h = menu::frameAdvantageHints; const int nf = side == 1 ? h.numFx2 : h.numFx, rf = side == 1 ? h.ringFx2 : h.ringFx, fs = side == 1 ? h.fxStrength2 : h.fxStrength;
+        if (fdLogSink && (nf != 0 || rf != 0)) fdLogSink(std::format("effects: {}number of side {} (p{}) uses number effect {}, ring effect {}, strength {}%", sample ? "sample " : "", side, side + 1, nf, rf, fs));
+    }
+    void SpawnSampleNumber(int which, int side, int kind) {   // the 'show a sample number' button: one number in the middle of the screen, with the ring of its height (to try the look and the effects)
+        static const char* const txt[4] = {"+8", "-13", "+1", "0"}; static const char* const hit[4] = {"MID", "HIGH", "LOW", "MID"};
+        which = std::clamp(which, 0, 3); const uint64_t sid = StartFlyingText(txt[which], std::nullopt, hit[which], std::nullopt, false);
+        for (auto& t : flyingTexts) if (t.id == sid) { t.side = side == 1 ? 1 : 0; break; }
+        LogFx(side == 1 ? 1 : 0, true);
+    }
+
     uint64_t AddFlyingText(const std::string& text, const std::optional<ScreenAnchor>& anchor,
         const std::string& hitType, const std::optional<WorldPoint>& worldOrigin, int side, const std::string& label, const std::string& detail) {
         const uint64_t id = StartFlyingText(text, anchor, hitType, worldOrigin, false);
+        for (auto& t : flyingTexts) if (t.id == id) { t.side = side; break; }
+        LogFx(side, false);
         FeedCentre(side, id, 0, text, label, detail);
         return id;
     }
@@ -344,6 +379,8 @@ namespace overlay {
         const std::optional<WorldPoint>& origin, int side, uint64_t oldId, const std::string& label, const std::string& detail) {
         const uint64_t id = (anchor && origin && std::abs(anchor->horizontal) <= 1 && std::abs(anchor->vertical) <= 1)
             ? StartFlyingText(text, anchor, "", origin, true) : StartFlyingText(text, std::nullopt, "", std::nullopt, true);
+        for (auto& t : flyingTexts) if (t.id == id) { t.side = side; break; }
+        LogFx(side, false);
         FeedCentre(side, id, oldId, text, label, detail);
         return id;
     }
@@ -391,15 +428,17 @@ namespace overlay {
         if (text.text.empty() || text.text == "JGL" || text.text == "KND") return;
         ImVec4 outline = text.outlineColor.Value;
         outline.w = text.alpha;
-        if (const float bold = menu::frameAdvantageHints.boldness; bold > 0.01f && !menu::frameAdvantageHints.legacyFade) {   // heavier strokes: the number is drawn again a hair to each side
+        ImVec2 off(0.0f, 0.0f); if (menu::frameAdvantageHints.numOffX || menu::frameAdvantageHints.numOffY) { const float k = ImGui::GetIO().DisplaySize.y / 1080.0f; off = ImVec2(menu::frameAdvantageHints.numOffX * k, menu::frameAdvantageHints.numOffY * k); }   // the user's offset for the number (not the ring)
+        const bool viaImGui = menu::isOpen && menu::frameAdvantageHints.frontFly;   // the special number text is drawn by the graphics card before the menu; with 'in front of the menu' ticked it is drawn like the ring instead, so both are in front
+        if (const float bold = menu::frameAdvantageHints.boldness; !viaImGui && bold > 0.01f && !menu::frameAdvantageHints.legacyFade) {   // heavier strokes: the number is drawn again a hair to each side
             const float o = bold * text.fontSize * 0.012f; ImVec4 col = text.color.Value; col.w = text.alpha;
             for (const ImVec2 d : { ImVec2(-o, 0), ImVec2(o, 0), ImVec2(0, -o * 0.6f), ImVec2(0, o * 0.6f) })
-                msdftext::AddText(text.text, ImVec2(text.position.x + d.x, text.position.y + d.y), text.fontSize, text.centered, col, outline, text.outlineThickness);
+                msdftext::AddText(text.text, ImVec2(text.position.x + off.x + d.x, text.position.y + off.y + d.y), text.fontSize, text.centered, col, outline, text.outlineThickness);
         }
-        if (msdftext::AddText(text.text, text.position, text.fontSize, text.centered,
+        if (!viaImGui && msdftext::AddText(text.text, ImVec2(text.position.x + off.x, text.position.y + off.y), text.fontSize, text.centered,
             text.color.Value, outline, text.outlineThickness)) return;
         const ImVec2 textSize = font->CalcTextSizeA(text.fontSize, FLT_MAX, 0.0f, text.text.c_str());
-        ImVec2 position = text.position;
+        ImVec2 position = ImVec2(text.position.x + off.x, text.position.y + off.y);
         if (text.centered) {
             position.x -= textSize.x * 0.5f;
             position.y -= textSize.y * 0.5f;
@@ -423,7 +462,7 @@ namespace overlay {
     }
 
     void UpdateAndDraw(ImGuiIO& io, ImFont* font) {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        ImDrawList* drawList = (menu::isOpen && menu::frameAdvantageHints.frontFly) ? ImGui::GetForegroundDrawList() : ImGui::GetWindowDrawList();   // a sample is shown in front of the menu (tickbox, on by default)
 
         // ��������� � ������ ��� �������� ������
         for (auto it = flyingTexts.begin(); it != flyingTexts.end(); ) {
@@ -458,25 +497,83 @@ namespace overlay {
             else text.alpha = text.age < text.holdS ? 1.0f : 1.0f - (text.age - text.holdS) / text.fadeS;
             text.color.Value.w = (std::max)(0.0f, text.alpha);
 
-            const auto& ring = menu::frameAdvantageHints.hitRing;
-            if (visible && ring.enabled && text.ringType >= 0 && text.alpha > 0.0f) {
-                const ImVec2 size = text.text.empty() ? ImVec2(text.fontSize, text.fontSize) :
-                    font->CalcTextSizeA(text.fontSize, FLT_MAX, 0.0f, text.text.c_str());
-                ImVec2 center = text.position;
-                if (!text.centered) {
+            // ---- optional effects (default: none = exactly the look before): the number can pop, swoosh, shake ... and the ring can pulse, burst, spin ...
+            const auto& hh = menu::frameAdvantageHints; const auto& ring = hh.hitRing;
+            const bool fx2 = text.side == 1; const int nfxV = fx2 ? hh.numFx2 : hh.numFx, rfxV = fx2 ? hh.ringFx2 : hh.ringFx, fxsV = fx2 ? hh.fxStrength2 : hh.fxStrength;   // the player 2 side has its own effects
+            FlyingText fxCopy; const FlyingText* dp = &text; float prog = std::clamp(1.0f - text.alpha, 0.0f, 1.0f);
+            if (visible && text.alpha > 0.0f && nfxV != 0) {
+                const float pr = text.legacy ? prog : std::clamp(text.age / (std::max)(0.1f, text.holdS + text.fadeS), 0.0f, 1.0f);
+                const float kS = io.DisplaySize.y / 1080.0f, st = std::clamp(fxsV, 10, 300) / 100.0f;
+                ImVec2 o(0.0f, 0.0f); float sc = 1.0f, flick = 1.0f;
+                switch (nfxV) {
+                case 1: sc = 1.0f + 0.9f * st * std::exp(-pr * 14.0f); break;                                   // pop: starts big and settles
+                case 2: o.x = 320.0f * st * pr * pr * kS; break;                                                // swoosh sideways to the right
+                case 8: o.x = -320.0f * st * pr * pr * kS; break;                                               // swoosh sideways to the left
+                case 3: o.x = std::sin(pr * 90.0f) * 18.0f * st * (1.0f - pr) * (1.0f - pr) * kS; break;        // shake
+                case 4: o.x = std::sin(pr * 14.0f) * 22.0f * st * kS; break;                                    // wave
+                case 5: o.y = pr * pr * 700.0f * st * kS; break;                                                // fall
+                case 6: sc = 1.0f + 1.4f * st * std::exp(-pr * 30.0f); o.x = std::sin(pr * 160.0f) * 6.0f * st * std::exp(-pr * 12.0f) * kS; break;   // slam
+                case 9: o.y = -std::fabs(std::sin(pr * 9.4247780f)) * 46.0f * st * (1.0f - pr) * kS; break;                // bounce: hops up and down
+                case 10: flick = 0.45f + 0.55f * std::fabs(std::sin(pr * 60.0f)); break;                                   // flicker: the number blinks
+                case 11: sc = 1.0f + 1.4f * st * pr; break;                                                                // zoom up: grows as it fades
+                case 12: sc = (std::max)(0.3f, 1.0f - 0.7f * st * pr); break;                                              // shrink away
+                case 13: sc = 1.0f + 0.28f * st * (std::max)(0.0f, std::sin(pr * 42.0f)); break;                           // heartbeat: beats while it rises
+                case 14: { const float tri = std::fabs(std::fmod(pr * 5.0f, 2.0f) - 1.0f) * 2.0f - 1.0f; o.x = tri * 34.0f * st * kS; break; }   // zigzag
+                case 7: o = ImVec2(std::cos(pr * 18.0f), std::sin(pr * 18.0f)); o.x *= 26.0f * st * pr * kS; o.y *= 26.0f * st * pr * kS; break;       // spiral
+                default: break;
+                }
+                fxCopy = text; fxCopy.position.x += o.x; fxCopy.position.y += o.y; fxCopy.fontSize *= sc; fxCopy.color.Value.w *= flick; dp = &fxCopy;
+            }
+            const FlyingText& d = *dp;
+            const bool numHidden = !hh.enabled;
+            if (visible && hh.enabled && ring.enabled && d.ringType >= 0 && d.alpha > 0.0f) {
+                const ImVec2 size = d.text.empty() ? ImVec2(d.fontSize, d.fontSize) :
+                    font->CalcTextSizeA(d.fontSize, FLT_MAX, 0.0f, d.text.c_str());
+                ImVec2 center = d.position;
+                if (!d.centered) {
                     center.x += size.x * 0.5f;
                     center.y += size.y * 0.5f;
                 }
-                const float progress = std::clamp(1.0f - text.alpha, 0.0f, 1.0f);
-                const float radius = std::sqrt(size.x * size.x + size.y * size.y) * 0.5f
-                    + text.fontSize * (0.1f + progress * 0.75f);
-                const auto& rgb = ring.colors[text.ringType];
-                drawList->AddCircle(center, radius, ImColor(rgb[0], rgb[1], rgb[2], text.alpha),
-                    0, ring.thickness);
+                const float progress = prog;
+                const float base = std::sqrt(size.x * size.x + size.y * size.y) * 0.5f;
+                const auto& rgb = ring.colors[d.ringType];
+                const float st = std::clamp(fxsV, 10, 300) / 100.0f; const double tm = ImGui::GetTime();
+                const auto col = [&](float a) { return ImColor(rgb[0], rgb[1], rgb[2], d.alpha * a); };
+                const int shape = fx2 ? hh.ringShape2 : hh.ringShape;   // the ring can be a circle or another shape (star, heart ...): same size, same effects
+                const auto ringAt = [&](ImVec2 ctr, float rad, ImU32 colr, int, float th) {
+                    if (shape <= 0 || shape > 11) { drawList->AddCircle(ctr, rad, colr, 0, th); return; }
+                    ImVec2 pts[40]; int np = 0; constexpr float TAU = 6.2831853f;
+                    if (shape == 10) { static const float cx[12] = {-0.3f, 0.3f, 0.3f, 1.0f, 1.0f, 0.3f, 0.3f, -0.3f, -0.3f, -1.0f, -1.0f, -0.3f}, cy[12] = {-1.0f, -1.0f, -0.3f, -0.3f, 0.3f, 0.3f, 1.0f, 1.0f, 0.3f, 0.3f, -0.3f, -0.3f}; for (int i = 0; i < 12; ++i) pts[np++] = ImVec2(ctr.x + cx[i] * rad, ctr.y + cy[i] * rad); drawList->AddPolyline(pts, np, colr, ImDrawFlags_Closed, th); return; }
+                    if (shape == 2) { for (int i = 0; i < 36; ++i) { const float t = i * TAU / 36.0f, s = std::sin(t); pts[np++] = ImVec2(ctr.x + rad * 0.058f * 16.0f * s * s * s, ctr.y - rad * 0.058f * (13.0f * std::cos(t) - 5.0f * std::cos(2 * t) - 2.0f * std::cos(3 * t) - std::cos(4 * t)) - rad * 0.05f); } }
+                    else { const int n = shape == 1 ? 10 : shape == 3 ? 4 : shape == 4 ? 4 : shape == 5 ? 3 : shape == 6 ? 6 : shape == 8 ? 5 : shape == 9 ? 8 : shape == 11 ? 12 : 8; const float a0 = shape == 4 ? -0.7853982f : -1.5707963f;
+                        for (int i = 0; i < n; ++i) { const float ang = a0 + i * TAU / n; float rr = rad; if ((shape == 1 || shape == 11) && (i & 1)) rr *= shape == 1 ? 0.45f : 0.6f; if (shape == 7 && (i & 1)) rr *= 0.25f; if (shape == 4) rr *= 0.95f; pts[np++] = ImVec2(ctr.x + std::cos(ang) * rr, ctr.y + std::sin(ang) * rr); } }
+                    drawList->AddPolyline(pts, np, colr, ImDrawFlags_Closed, th);
+                };
+
+                float radius = base + d.fontSize * (0.1f + progress * 0.75f); float thick = ring.thickness;
+                switch (rfxV) {
+                case 1: radius += d.fontSize * 0.06f * st * std::sin(static_cast<float>(tm) * 10.0f); break;                                  // pulse
+                case 3: radius = base + d.fontSize * (0.1f + (1.0f - progress) * 0.75f * st); break;
+                case 10: thick = ring.thickness * (1.0f + 2.5f * st * std::exp(-progress * 10.0f)); break;                                   // flash: starts thick and bright                                          // shrink onto the number
+                case 6: { const float q = std::min(progress * 3.0f, 1.0f); radius = base + d.fontSize * (0.1f + 1.2f * st * (1.0f - (1.0f - q) * (1.0f - q))); thick = ring.thickness * (1.0f - progress * 0.7f); break; }   // shockwave
+                default: break;
+                }
+                if (rfxV == 5) {   // spinning dashes
+                    const int n = 12; const float a0 = static_cast<float>(tm) * 3.0f;
+                    for (int i = 0; i < n; ++i) { const float a = a0 + i * (6.2831853f / n); drawList->PathArcTo(center, radius, a, a + 0.32f, 6); drawList->PathStroke(col(1.0f), 0, thick); }
+                } else ringAt(center, radius, col(1.0f), 0, thick);
+                if (rfxV == 2) { const float p2 = std::clamp(progress - 0.25f, 0.0f, 1.0f); ringAt(center, base + d.fontSize * (0.1f + p2 * 0.75f), col(0.6f), 0, thick); }   // a second ring that follows
+                if (rfxV == 7) { const float p2 = std::clamp(progress - 0.2f, 0.0f, 1.0f), p3 = std::clamp(progress - 0.4f, 0.0f, 1.0f); ringAt(center, base + d.fontSize * (0.1f + p2 * 0.75f), col(0.6f), 0, thick); ringAt(center, base + d.fontSize * (0.1f + p3 * 0.75f), col(0.35f), 0, thick); }   // triple ring
+                if (rfxV == 8) ringAt(center, radius, col(0.22f), 0, thick * (2.5f + 1.5f * st));   // glow: a wide soft ring behind
+                if (rfxV == 9) { const float a0 = static_cast<float>(tm) * 4.0f; for (int i = 0; i < 3; ++i) { const float a = a0 + i * 2.0943951f; drawList->AddCircleFilled(ImVec2(center.x + std::cos(a) * radius, center.y + std::sin(a) * radius), thick * 1.6f, col(1.0f)); } }   // orbiting dots
+                if (rfxV == 4) {   // burst: short sparks fly out from the ring
+                    const int n = 10; const float len = d.fontSize * 0.35f * st * std::min(progress * 3.0f + 0.2f, 1.0f);
+                    for (int i = 0; i < n; ++i) { const float a = i * (6.2831853f / n) + 0.3f; const ImVec2 dd(std::cos(a), std::sin(a)); drawList->AddLine(ImVec2(center.x + dd.x * radius, center.y + dd.y * radius), ImVec2(center.x + dd.x * (radius + len), center.y + dd.y * (radius + len)), col(1.0f), thick * 0.8f); }
+                }
             }
 
-            // ������ ����� � ��������
-            if (visible && text.alpha > 0.0f) DrawTextWithOutline(drawList, font, text);
+            // draw the number
+            if (visible && text.alpha > 0.0f && !numHidden) DrawTextWithOutline(drawList, font, d);
 
             // ������� ����� ���� �� ���� ��������� ����������
             if (text.alpha <= 0.0f) {
@@ -518,6 +615,9 @@ namespace overlay {
             it[0] = { "+8", "HIGH", 1.0f }; it[1] = { "-12", "MID", 1.0f };
             if (h.cDetail) rows = { { "p1 #1562", "REINA", "HIGH", "15", "BLOCK", "+8" }, { "p2 #1566", "KAZUYA", "MID", "17", "HIT", "-12" }, { "p1 #1570", "REINA", "LOW", "13", "BLOCK", "-4" } };
         }
+        // Box 0 is ALWAYS mine (the log lines read "p1 REINA" when I play Reina, whichever player the game calls me), box 1 is the opponent's. My box goes to the side of the screen I stand on
+        // (Auto), or the side chosen with the Sides drop-down; mySideNow is -1 when it is not known: then the boxes stay as they are (mine on the left).
+        if (h.mySideNow == 1) std::swap(it[0], it[1]);
         ImFont* f = (h.cFont >= 1 && h.cFont <= 4 && menu::chatExtraFonts[h.cFont - 1]) ? menu::chatExtraFonts[h.cFont - 1] : font;
         if (!f) f = ImGui::GetFont();
         const float s = (std::clamp)(h.cscale, 0.3f, 4.0f) * io.DisplaySize.y / 1080.0f;
@@ -534,16 +634,32 @@ namespace overlay {
         const float gap = tableW > 0 ? tableW + 24 * s : 30 * s, total = bw * 2 + gap;
         const float x0 = h.cx * io.DisplaySize.x - total * 0.5f, y0 = h.cy * io.DisplaySize.y;
         const ImVec2 rmin(x0, y0), rmax(x0 + total, y0 + (std::max)(bh + lh + 2 * s, tableH));
-        bool hover = false;
-        if (h.cDrag && menu::isOpen) {   // drag with the left mouse button (only while the menu is open)
+        h.rectMn[0] = rmin.x; h.rectMn[1] = rmin.y; h.rectMx[0] = rmax.x; h.rectMx[1] = rmax.y; h.rectFrame = ImGui::GetFrameCount();   // for the side icon (menu.cpp)
+        bool hover = false, handleHover = false;
+        static bool centreSizing = false;
+        const float hs = 16.0f * (std::max)(1.0f, io.DisplaySize.y / 1080.0f);   // the resize handle in the bottom right corner (only while the menu is open)
+        if (!menu::isOpen || h.blockDrag) centreSizing = false;
+        if (menu::isOpen && !h.blockDrag) {
             const ImVec2 m = io.MousePos; hover = m.x >= rmin.x && m.x <= rmax.x && m.y >= rmin.y && m.y <= rmax.y;
-            if (!centreDragging && hover && ImGui::IsMouseClicked(0) && !io.WantCaptureMouse) centreDragging = true;
-            if (centreDragging) {
-                if (ImGui::IsMouseDown(0)) { h.cx = (std::clamp)(h.cx + io.MouseDelta.x / io.DisplaySize.x, 0.05f, 0.95f); h.cy = (std::clamp)(h.cy + io.MouseDelta.y / io.DisplaySize.y, 0.02f, 0.95f); }
-                else { centreDragging = false; menu::SaveAllSettings(); }
+            handleHover = m.x >= rmax.x - hs && m.x <= rmax.x + 4 && m.y >= rmax.y - hs && m.y <= rmax.y + 4;
+            // resize: drag the corner, or turn the mouse wheel over the numbers. The size is the same value as the 'Size' slider.
+            if (!centreSizing && !centreDragging && handleHover && ImGui::IsMouseClicked(0) && !io.WantCaptureMouse) centreSizing = true;
+            if (centreSizing) {
+                if (ImGui::IsMouseDown(0)) { const float w = (std::max)(rmax.x - rmin.x, 50.0f); h.cscale = (std::clamp)(h.cscale * (w + 2.0f * io.MouseDelta.x) / w, 0.3f, 3.0f); }
+                else { centreSizing = false; menu::SaveAllSettings(); }
+            } else if (hover && !io.WantCaptureMouse && io.MouseWheel != 0.0f && !centreDragging) {
+                h.cscale = (std::clamp)(h.cscale * (1.0f + 0.06f * io.MouseWheel), 0.3f, 3.0f);
+                static double lastSave = 0.0; if (now - lastSave > 1.0) { lastSave = now; menu::SaveAllSettings(); }
             }
-        }
-        ImDrawList* dl = ImGui::GetWindowDrawList();
+            if (h.cDrag) {   // drag with the left mouse button (only while the menu is open)
+                if (!centreDragging && !centreSizing && hover && !handleHover && ImGui::IsMouseClicked(0) && !io.WantCaptureMouse) centreDragging = true;
+                if (centreDragging) {
+                    if (ImGui::IsMouseDown(0)) { h.cx = (std::clamp)(h.cx + io.MouseDelta.x / io.DisplaySize.x, 0.05f, 0.95f); h.cy = (std::clamp)(h.cy + io.MouseDelta.y / io.DisplaySize.y, 0.02f, 0.95f); }
+                    else { centreDragging = false; menu::SaveAllSettings(); }
+                }
+            }
+        } else centreSizing = false;
+        ImDrawList* dl = (menu::isOpen && h.frontBox) ? ImGui::GetForegroundDrawList() : ImGui::GetWindowDrawList();
         const auto col = [&](const float* c, float a) { return IM_COL32(int(c[0] * 255), int(c[1] * 255), int(c[2] * 255), int((std::clamp)(a, 0.0f, 1.0f) * 255)); };
         const auto ic = [&](ImColor c, float a) { return IM_COL32(int(c.Value.x * 255), int(c.Value.y * 255), int(c.Value.z * 255), int((std::clamp)(a, 0.0f, 1.0f) * 255)); };
         for (int i = 0; i < 2; ++i) {
@@ -562,6 +678,13 @@ namespace overlay {
             const ImVec2 np(x + (bw - ns.x) * 0.5f, y0 + (bh - ns.y) * 0.5f);
             dl->AddText(f, nfs, ImVec2(np.x + 1.5f * s, np.y + 1.5f * s), IM_COL32(0, 0, 0, int(160 * a)), it[i].fa.c_str());
             dl->AddText(f, nfs, np, numCol, it[i].fa.c_str());
+            if (h.cTag != 2) {   // the small tag: P1 on the left box, P2 on the right box (screen sides)
+                const char* tg = i == 0 ? (h.cTag == 1 ? "Player 1" : "P1") : (h.cTag == 1 ? "Player 2" : "P2");
+                const float tfs2 = 13 * s; const ImVec2 tsz = f->CalcTextSizeA(tfs2, FLT_MAX, 0.0f, tg); const float pad = 4 * s;
+                const float tx0 = i == 0 ? x + 4 * s : x + bw - 4 * s - tsz.x - 2 * pad, ty0 = y0 + 4 * s;
+                dl->AddRectFilled(ImVec2(tx0, ty0), ImVec2(tx0 + tsz.x + 2 * pad, ty0 + tsz.y + 2 * s), IM_COL32(0, 0, 0, int(150 * a)), 3 * s);
+                dl->AddText(f, tfs2, ImVec2(tx0 + pad, ty0 + s), IM_COL32(235, 240, 245, int(235 * a)), tg);
+            }
             if (!lab.empty()) {
                 const float lx = x + (bw - lw) * 0.5f, ly = y0 + bh + 2 * s;
                 dl->AddRectFilled(ImVec2(lx, ly), ImVec2(lx + lw, ly + lh), col(h.cLabelFill, h.cBg * a), 3 * s);
@@ -586,11 +709,16 @@ namespace overlay {
                 ty += rowH;
             }
         }
-        if (hover || centreDragging) dl->AddRect(ImVec2(rmin.x - 4, rmin.y - 4), ImVec2(rmax.x + 4, rmax.y + 4), IM_COL32(255, 255, 255, 200), 4.0f, 0, 2.0f);
+        if (hover || centreDragging || centreSizing) dl->AddRect(ImVec2(rmin.x - 4, rmin.y - 4), ImVec2(rmax.x + 4, rmax.y + 4), IM_COL32(255, 255, 255, 200), 4.0f, 0, 2.0f);
+        if (menu::isOpen && !h.blockDrag && (hover || centreSizing)) {   // the resize handle: a small triangle in the corner
+            const ImU32 hc = (handleHover || centreSizing) ? IM_COL32(120, 255, 190, 255) : IM_COL32(255, 255, 255, 210);
+            dl->AddTriangleFilled(ImVec2(rmax.x + 3, rmax.y - hs), ImVec2(rmax.x + 3, rmax.y + 3), ImVec2(rmax.x - hs, rmax.y + 3), hc);
+        }
     }
 
     void Init(ImGuiIO& io, ImFont* font, bool hideCombatHints) {
         msdftext::BeginFrame();
+        hitfx::DrawAll(io.DisplaySize, menu::isOpen);   // the hit effects: own switch, drawn in every package and also with frame data off
         if (hideCombatHints) {
             flyingTexts.clear();
             centreBox[0] = CentreBox(); centreBox[1] = CentreBox(); centreDetail.clear();

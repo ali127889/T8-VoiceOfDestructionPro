@@ -10,40 +10,38 @@ WHAT YOU NEED
 BUILD
   1. Unzip the source into a NEW folder (not inside the game folder). Keep the folder structure.
   2. First time only: copy build-release.example.psd1 to build-release.psd1 (the source zip already has one; if there is none, the example is used).
-     BuildPrivate = $true in it also makes the private folder with the full_unrestricted package; $false (the default in the example) makes only the public folder.
+     (The old setting BuildPrivate is no longer used: every package is always made. An older build-release.psd1 that still has it keeps working.)
      Set GameDirectory in it if you want the build installed into the game by itself (leave empty to only make the zips).
   3. Double-click Build.bat. A PowerShell window shows every step and every error and stays open at the end.
      (Or: powershell -ExecutionPolicy Bypass -File .\build-release.ps1)
-  4. When it finishes, the "artifacts" folder opens. Everything is in two folders, named with the build tag (kBuildTag in dll\ExtrasState.h, for example v0.68_213):
-       artifacts\public\T8-VoiceOfDestructionPro-<tag>\    the 3 packages for the public release + the source zip
-       artifacts\private\T8-VoiceOfDestructionPro-<tag>\   all 4 packages + the source zip (only when BuildPrivate = $true)
-     Each of those folders holds:
-       T8-VoiceOfDestructionPro-<tag>-no_frames-build.zip            voice only (no frame data)
-       T8-FrameOfDestruction-<tag>-offline_frames_only-build.zip     frame data and the lab offline only
-       T8-FrameOfDestruction-<tag>-restricted_online_use-build.zip   online, frame data only works when the opponent uses it too
-       T8-FrameOfDestruction-<tag>-full_unrestricted-build.zip       (private folder only)
-       T8-Frame_and_VoiceOfDestructionPro-<tag>-source.zip          the source of this build (nothing private in it: no build log, no local paths)
+  4. When it finishes, the "artifacts" folder opens. Everything of the build is in ONE folder, named with the build tag (kBuildTag in dll\ExtrasState.h, for example v0.68_213):
+       artifacts\T8-VoiceOfDestructionPro-<tag>\    all the packages + the source zip (copy from it whatever you publish)
+     The folder holds:
+       T8-FrameOfDestructionPro-FULL_FD-<tag>.zip                                everything; online, frame data is used only when the opponent uses it too (a tickbox you can turn off after a warning window)
+       T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip                          online, frame data only works when the opponent uses it too (built in)
+       T8-VoiceOfDestructionPro-STANDARD-<tag>.zip                         everything except frame data
+       T8-Frame_and_VoiceOfDestructionPro-SOURCE-<tag>.zip                      the source of this build (nothing private in it: no build log, no local paths)
        HOW-TO-INSTALL.txt (also loose, next to the zips)
        documents\ (HOW-TO-INSTALL.txt, UPDATE-LOG.txt, the manual PDFs), LICENSES\, RELEASE-NOTES.txt (for the release page), SHA256SUMS.txt
-     The voice (no_frames), offline_frames_only and restricted_online_use packages are each built from their own compile of the DLL (with /DT8_VOICE_ONLY, /DT8_FD_OFFLINE and /DT8_FD_MUTUAL), so the build takes longer (four compiles in all). Their rules are compiled in and cannot be changed by any setting or file.
+     The STANDARD (no frame data) and RESTRICTED_FD packages are each built from their own compile of the DLL (with /DT8_VOICE_ONLY and /DT8_FD_MUTUAL), so the build takes longer (three compiles in all). Their rules are compiled in and cannot be changed by any setting or file.
      Older tags stay where they are: a new build never overwrites the folder of an older tag.
   5. Copy the package you want into the game folder (see HOW-TO-INSTALL.txt).
 
 IF THE BUILD STOPS WITH AN ERROR
   Copy the whole error text from the PowerShell window and send it with the build number (kBuildTag in dll\ExtrasState.h).
   "Manual not found" means the PDFs in the docs folder are missing: run  python tools\make_manual.py  (needs Python with the "markdown",
-  "pypdf" and "reportlab" packages and wkhtmltopdf), or copy the three PDFs from a working zip into the docs folder. (The manual of the private full_unrestricted package is made into docs-private, which is not part of git or of the public source zip; without it the plain DLL gets the restricted_online_use manual.)
+  "pypdf" and "reportlab" packages and wkhtmltopdf), or copy the three PDFs from a working zip into the docs folder. (The three manuals are Manual-full, Manual-restricted_online_use and the Pro manual.)
 
 WHERE THINGS ARE
   dll\                      the plug-in source (open dll\dll.vcxproj in Visual Studio to build only the DLL)
   dll\Engine\               the FPS & ENGINE part
   dll\guide\                the two "Claude start messages" (text); tools\gen_guide.py turns them AND packaging\HOW-TO-INSTALL.txt / UPDATE-LOG.txt into dll\GuideText.h (the mod writes them into its docs folder). Run it after editing any of those four files.
-  docs\manual\manual.md     the manual (one source for all the PDFs); tools\make_manual.py makes the PDFs in docs\ (and the private one in docs-private\)
+  docs\manual\manual.md     the manual (one source for all the PDFs); tools\make_manual.py makes the PDFs in docs\ 
   packaging\                HOW-TO-INSTALL.txt and UPDATE-LOG.txt (packed into every zip)
   bundled\MovesetEngine\    the moveset engine that goes into every zip
   LICENSES\                 the MIT and GPLv3 licence texts (in every zip and in the source)
   config\                   memory_address.ini and the launch options for the restricted packages
-  build-release.ps1         makes the four zips, the source zip and the public / private folders
+  build-release.ps1         makes the zips, the source zip and the one build folder
 
 KEEPING THE DOCUMENTS UP TO DATE
   Whenever a build changes something a user can see or use:

@@ -30,11 +30,8 @@ foreach ($key in $settings.Keys) {
 if ($settings.ContainsKey('GameDirectory') -and $settings.GameDirectory -isnot [string]) {
     throw 'Invalid build setting: GameDirectory'
 }
-$buildPrivate = $false   # BuildPrivate = $true in your own build-release.psd1 also makes the private folder (with the full_unrestricted zip); the public source has it $false
-if ($settings.ContainsKey('BuildPrivate')) {
-    if ($settings.BuildPrivate -isnot [bool]) { throw 'Invalid build setting: BuildPrivate (use $true or $false)' }
-    $buildPrivate = $settings.BuildPrivate
-}
+# BuildPrivate is no longer used: every package (FULL_FD, RESTRICTED_FD, STANDARD and the source zip) is always made. The key is still accepted so an older build-release.psd1 keeps working.
+if ($settings.ContainsKey('BuildPrivate') -and $settings.BuildPrivate -isnot [bool]) { throw 'Invalid build setting: BuildPrivate (use $true or $false)' }
 if ($settings.LoaderSha256 -notmatch '^[0-9a-fA-F]{64}$') {
     throw 'LoaderSha256 must contain 64 hexadecimal characters.'
 }
@@ -48,7 +45,7 @@ if (!$PSBoundParameters.ContainsKey('OutputDirectory')) { $OutputDirectory = Res
 $memoryAddressPath = Resolve-ConfigPath $settings.MemoryAddressPath
 $installPath = Join-Path $PSScriptRoot 'packaging\HOW-TO-INSTALL.txt'   # the install text (credits underneath), in every zip
 $updateLogPath = Join-Path $PSScriptRoot 'packaging\UPDATE-LOG.txt'     # what changed in each build, in every zip
-$docsPrivDir = Join-Path $PSScriptRoot 'docs-private'                    # the manual of the private full_unrestricted package (never in git or in the public source zip)
+$docsPrivDir = Join-Path $PSScriptRoot 'docs-private'                    # (older builds kept the manual of the full package here; it is in docs\ now. Still looked at if a file is missing in docs\)
 $docsDir = Join-Path $PSScriptRoot 'docs'                                # the two manual PDFs (made by tools\make_manual.py)
 if (!$PSBoundParameters.ContainsKey('GameDirectory') -and $settings.ContainsKey('GameDirectory')) {
     $GameDirectory = Resolve-ConfigPath $settings.GameDirectory
@@ -83,7 +80,7 @@ $tagMatch = Select-String -LiteralPath (Join-Path $PSScriptRoot 'dll\ExtrasState
 if (!$tagMatch) { throw 'kBuildTag was not found in dll\ExtrasState.h' }
 $tag = $tagMatch.Matches[0].Groups[1].Value
 $zipDir = Join-Path $work 'zips'   # the zips are made here first and then placed into the public and private folders
-$archive = Join-Path $zipDir ("T8-FrameOfDestruction-{0}-full_unrestricted-build.zip" -f $tag)
+$archive = Join-Path $zipDir ("T8-FrameOfDestructionPro-FULL_FD-{0}.zip" -f $tag)
 New-Item -ItemType Directory -Path $build, $config, $zipDir -Force | Out-Null
 
 try {
@@ -101,12 +98,11 @@ try {
         Get-ChildItem -LiteralPath $stage -Filter '*-Manual.pdf' | Remove-Item -Force
         $manual = Join-Path $docsDir $manualFile
         if (!(Test-Path -LiteralPath $manual)) { $manual = Join-Path $docsPrivDir $manualFile }
-        if (!(Test-Path -LiteralPath $manual) -and $manualFile -like '*full_unrestricted*') { $manual = Join-Path $docsDir 'T8-FrameOfDestruction-Manual-restricted_online_use.pdf' }   # a public build has no private manual: the plain DLL then gets the restricted manual
         if (!(Test-Path -LiteralPath $manual)) { throw "Manual not found: $manual. Run: python tools\make_manual.py" }
         if (!$standardName) { $standardName = $manualFile }
         Copy-Item -LiteralPath $manual -Destination "$stage\$standardName" -Force
     }
-    Set-Docs 'T8-FrameOfDestruction' 'T8-FrameOfDestruction-Manual-full_unrestricted.pdf' 'T8-FrameOfDestruction-Manual.pdf'
+    Set-Docs 'T8-FrameOfDestruction' 'T8-FrameOfDestruction-Manual-full.pdf' 'T8-FrameOfDestruction-Manual.pdf'
     # The licences (MIT of the base mod, GPLv3 of the engine part) go into every zip.
     $licDir = Join-Path $PSScriptRoot 'LICENSES'
     if (Test-Path -LiteralPath $licDir) { Copy-Item -LiteralPath $licDir -Destination (Join-Path $stage 'LICENSES') -Recurse }
@@ -153,26 +149,11 @@ try {
     Compress-Archive -Path "$stage\*" -DestinationPath "$work\release.zip" -CompressionLevel Optimal
     Move-Item -LiteralPath "$work\release.zip" -Destination $archive
     Write-Host "Created: $archive"
-    # Third package, "offline_frames_only": frame data and the research lab only offline. Compiled in from its own build (/DT8_FD_OFFLINE through the CL variable),
-    # so no setting, settings file, launch_options.ini line or console command can change it (the file is not even read by that build).
-    $offlineBuild = Join-Path $output 'build-offline'
-    New-Item -ItemType Directory -Path $offlineBuild -Force | Out-Null
-    $restrictedArchive = $archive -replace '-full_unrestricted-build\.zip$', '-offline_frames_only-build.zip'
-    $offlineCommand = "call `"$devcmd`" -arch=x64 -host_arch=x64 && set `"CL=/DT8_FD_OFFLINE`" && `"$msbuild`" `"$project`" /t:Rebuild /m /p:Configuration=Release /p:Platform=x64 /p:TargetName=T8FrameOfDestruction /p:OutDir=`"$offlineBuild/`" /p:IntDir=`"$offlineBuild/obj/`""
-    & $env:ComSpec /d /s /c $offlineCommand
-    if ($LASTEXITCODE -ne 0) { throw "Offline DLL build failed (exit code $LASTEXITCODE)." }
-    Copy-Item -LiteralPath "$offlineBuild\T8FrameOfDestruction.dll" -Destination "$stage\plugins\T8FrameOfDestruction.asi" -Force
-    Copy-Item -LiteralPath "$offlineBuild\T8FrameOfDestruction.pdb" -Destination "$stage\plugins\T8FrameOfDestruction.pdb" -Force
-    Set-Content -LiteralPath $launchOptions -Value '[Launch]' -Encoding ASCII
-    Set-Docs 'T8-FrameOfDestruction (offline_frames_only)' 'T8-FrameOfDestruction-Manual-offline_frames_only.pdf' 'T8-FrameOfDestruction-Manual.pdf'
-    Compress-Archive -Path "$stage\*" -DestinationPath "$work\restricted.zip" -CompressionLevel Optimal
-    Move-Item -LiteralPath "$work\restricted.zip" -Destination $restrictedArchive
-    Write-Host "Created: $restrictedArchive"
-    # Fourth package, "Mutual": online, frame data only works when the opponent uses it too (the original author's mod or a Pro build).
+    # Second package, "restricted_online_use" ("Mutual"): online, frame data only works when the opponent uses it too (the original author's mod or a Pro build).
     # It is compiled in from its own build (/DT8_FD_MUTUAL through the CL variable), so no setting, settings file or console command can change it.
     $mutualBuild = Join-Path $output 'build-mutual'
     New-Item -ItemType Directory -Path $mutualBuild -Force | Out-Null
-    $mutualArchive = $archive -replace '-full_unrestricted-build\.zip$', '-restricted_online_use-build.zip'
+    $mutualArchive = $archive -replace 'FrameOfDestructionPro-FULL_FD-', 'FrameOfDestructionPro-RESTRICTED_FD-'
     $mutualCommand = "call `"$devcmd`" -arch=x64 -host_arch=x64 && set `"CL=/DT8_FD_MUTUAL`" && `"$msbuild`" `"$project`" /t:Rebuild /m /p:Configuration=Release /p:Platform=x64 /p:TargetName=T8FrameOfDestruction /p:OutDir=`"$mutualBuild/`" /p:IntDir=`"$mutualBuild/obj/`""
     & $env:ComSpec /d /s /c $mutualCommand
     if ($LASTEXITCODE -ne 0) { throw "Mutual DLL build failed (exit code $LASTEXITCODE)." }
@@ -187,7 +168,7 @@ try {
     # so no setting, settings file, launch_options.ini line or console command can turn the full mod on (the file is not read for it).
     $voiceBuild = Join-Path $output 'build-voice'
     New-Item -ItemType Directory -Path $voiceBuild -Force | Out-Null
-    $voiceArchive = Join-Path $zipDir ("T8-VoiceOfDestructionPro-{0}-no_frames-build.zip" -f $tag)
+    $voiceArchive = Join-Path $zipDir ("T8-VoiceOfDestructionPro-STANDARD-{0}.zip" -f $tag)
     $voiceCommand = "call `"$devcmd`" -arch=x64 -host_arch=x64 && set `"CL=/DT8_VOICE_ONLY`" && `"$msbuild`" `"$project`" /t:Rebuild /m /p:Configuration=Release /p:Platform=x64 /p:TargetName=T8FrameOfDestruction /p:OutDir=`"$voiceBuild/`" /p:IntDir=`"$voiceBuild/obj/`""
     & $env:ComSpec /d /s /c $voiceCommand
     if ($LASTEXITCODE -ne 0) { throw "Voice DLL build failed (exit code $LASTEXITCODE)." }
@@ -210,19 +191,19 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "Copying the source failed (robocopy exit code $LASTEXITCODE)." }
     $global:LASTEXITCODE = 0   # robocopy uses 1..7 for "files copied": that is not an error for Build.bat
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-release.example.psd1') -Destination (Join-Path $srcStage 'build-release.psd1') -Force
-    $sourceZip = Join-Path $zipDir ("T8-Frame_and_VoiceOfDestructionPro-{0}-source.zip" -f $tag)
+    $sourceZip = Join-Path $zipDir ("T8-Frame_and_VoiceOfDestructionPro-SOURCE-{0}.zip" -f $tag)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($srcStage, $sourceZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     Write-Host "Created: $sourceZip"
 
-    # ---- The two folders to upload / keep: artifacts\public\<name>\ and artifacts\private\<name>\ (the name carries the build tag).
-    #      Each holds its zips, the source zip, loose copies of the documents and the licences, the text for the release page and SHA256SUMS.txt.
+    # ---- ONE folder with everything of this build: artifacts\<name>\ (the name carries the build tag). Copy from it whatever you publish.
+    #      It holds its zips, the source zip, loose copies of the documents and the licences, the text for the release page and SHA256SUMS.txt.
     $bundleName = "T8-VoiceOfDestructionPro-$tag"
     $entry = ''
     if ($updateText -match '(?ms)^(v\d[^\r\n]*.*?)(?=^v\d|\z)') { $entry = $Matches[1].Trim() }
     $short = if ($entry.Length -gt 250) { $entry.Substring(0, 250).TrimEnd() + '...' } else { $entry }
-    function New-Bundle([string]$kind, [string[]]$zipNames, [string[]]$manualNames) {
-        $dir = Join-Path (Join-Path $output $kind) $bundleName
+    function New-Bundle([string[]]$zipNames, [string[]]$manualNames) {
+        $dir = Join-Path $output $bundleName
         if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
         New-Item -ItemType Directory -Path $dir | Out-Null
         foreach ($z in $zipNames) { Copy-Item -LiteralPath (Join-Path $zipDir $z) -Destination $dir }
@@ -232,7 +213,7 @@ try {
         New-Item -ItemType Directory -Path $docsOut | Out-Null
         Set-Content -LiteralPath (Join-Path $docsOut 'HOW-TO-INSTALL.txt') -Value $installText.Replace('{{ProductName}}', 'T8-VoiceOfDestruction Pro / T8-FrameOfDestruction') -Encoding UTF8
         Set-Content -LiteralPath (Join-Path $docsOut 'UPDATE-LOG.txt') -Value $updateText.Replace('{{ProductName}}', 'T8-VoiceOfDestruction Pro / T8-FrameOfDestruction') -Encoding UTF8
-        foreach ($m in $manualNames) { $mp = Join-Path $docsDir $m; if (!(Test-Path -LiteralPath $mp)) { $mp = Join-Path $docsPrivDir $m }; if (!(Test-Path -LiteralPath $mp)) { throw "Manual not found: $m (the full_unrestricted manual lives in docs-private; run: python tools\make_manual.py)" }; Copy-Item -LiteralPath $mp -Destination $docsOut }
+        foreach ($m in $manualNames) { $mp = Join-Path $docsDir $m; if (!(Test-Path -LiteralPath $mp)) { $mp = Join-Path $docsPrivDir $m }; if (!(Test-Path -LiteralPath $mp)) { throw "Manual not found: $m (run: python tools\make_manual.py)" }; Copy-Item -LiteralPath $mp -Destination $docsOut }
         if (Test-Path -LiteralPath $licDir) { Copy-Item -LiteralPath $licDir -Destination (Join-Path $dir 'LICENSES') -Recurse }
         Set-Content -LiteralPath (Join-Path $dir 'RELEASE-NOTES.txt') -Encoding UTF8 -Value @(
             "RELEASE NOTES for $tag  (paste this into the description of the release page; the mod shows the first 300 characters in its update window)",
@@ -241,16 +222,14 @@ try {
         Set-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -Value $sums -Encoding ASCII
         Write-Host "Folder ready: $dir"
     }
-    $voiceZip = "T8-VoiceOfDestructionPro-$tag-no_frames-build.zip"; $offlineZip = "T8-FrameOfDestruction-$tag-offline_frames_only-build.zip"
-    $restrictedZip = "T8-FrameOfDestruction-$tag-restricted_online_use-build.zip"; $fullZip = "T8-FrameOfDestruction-$tag-full_unrestricted-build.zip"
-    $srcName = "T8-Frame_and_VoiceOfDestructionPro-$tag-source.zip"
-    $pubManuals = @('T8-VoiceOfDestructionPro-Manual.pdf', 'T8-FrameOfDestruction-Manual-offline_frames_only.pdf', 'T8-FrameOfDestruction-Manual-restricted_online_use.pdf')
-    New-Bundle 'public' @($voiceZip, $offlineZip, $restrictedZip) $pubManuals
-    if ($buildPrivate) { New-Bundle 'private' @($voiceZip, $offlineZip, $restrictedZip, $fullZip) ($pubManuals + 'T8-FrameOfDestruction-Manual-full_unrestricted.pdf') }
-    else { Write-Host 'BuildPrivate is off: only the public folder was made.' }
+    $voiceZip = "T8-VoiceOfDestructionPro-STANDARD-$tag.zip"
+    $restrictedZip = "T8-FrameOfDestructionPro-RESTRICTED_FD-$tag.zip"; $fullZip = "T8-FrameOfDestructionPro-FULL_FD-$tag.zip"
+    $srcName = "T8-Frame_and_VoiceOfDestructionPro-SOURCE-$tag.zip"
+    $pubManuals = @('T8-VoiceOfDestructionPro-Manual.pdf', 'T8-FrameOfDestruction-Manual-restricted_online_use.pdf', 'T8-FrameOfDestruction-Manual-full.pdf')
+    New-Bundle @($voiceZip, $restrictedZip, $fullZip) $pubManuals
     if ($installDirectory) {
         Clear-Content -LiteralPath $launchOptions
-        Set-Docs 'T8-FrameOfDestruction' 'T8-FrameOfDestruction-Manual-full_unrestricted.pdf' 'T8-FrameOfDestruction-Manual.pdf'
+        Set-Docs 'T8-FrameOfDestruction' 'T8-FrameOfDestruction-Manual-full.pdf' 'T8-FrameOfDestruction-Manual.pdf'
         Write-Host "Installing (overwriting packaged files): $installDirectory"
         Copy-Item -Path "$stage\*" -Destination $installDirectory -Recurse -Force
         Write-Host "Installed: $installDirectory"

@@ -163,6 +163,9 @@ static const MvsMem* MvsWanted(int s, long long chara, MvsMem& out) {   // the p
 static void MvsApplyJob(const std::wstring& file, const std::string& label, int slotMode, bool user = true, bool own = false);
 static bool MvsMotOnBusy(); static int MvsMotOnTake(int s); static std::string MvsMotOnMsg(int s); static void MvsMotOnlineStart(int s, const std::wstring& folder, const std::string& code, bool restore);
 // ---------------------------------------------------------------- moveset changer (Mokujin / chosen moveset per player) and the online agreement (see the "Online practice" tab)
+static std::mutex mvsNowMx; static long long mvsNowManualId[2] = {-2, -2}; static std::string mvsNowManualText[2];   // what a Library "apply" last put on each fighter (id -2: nothing noted; -1: only a text); the players list shows it, cleared when the changer takes over or a new level loads
+static void MvsNowClear(int s) { std::lock_guard<std::mutex> lk(mvsNowMx); mvsNowManualId[s] = -2; mvsNowManualText[s].clear(); }
+static void MvsNowSet(int s, long long id, const std::string& text) { std::lock_guard<std::mutex> lk(mvsNowMx); mvsNowManualId[s] = id; mvsNowManualText[s] = text; }
 static std::string mvsMokuCur[2], mvsMokuOnl[2]; static bool mvsRestoreMine[2] = {false, false}; /* "put my normal moveset back" is waiting / held for this player until it loads again */ static std::string mvsOnApplied[2]; static uint64_t mvsOnRetryAt[2] = {0, 0}; static uint64_t mvsOnReloadAt[2] = {0, 0}; static uint64_t mvsOnlineLastTrue = 0; static bool mvsOnlineEver = false;
 static const char* MvsSourceOf(const mvs::Entry& e);
 static void MvsLibRefresh();
@@ -336,27 +339,30 @@ static void MvsRoundSignal() {
     else if (mvsRewindLast > 60 && fr >= 0 && fr <= 60 && fr + 30 < mvsRewindLast) { if (fr <= 25) { mvsRewindN = 0; ++mvsRestartSerial; } else ++mvsRewindN; }
     mvsRewindLast = fr;
 }
+static uint64_t mvsIdleSince[2] = {0, 0};
 static int mvsFailTries[2] = {0, 0}; static bool mvsJobChg = false; static int mvsJobSlot = -1; static unsigned mvsJobSer = 0;   // a failed apply by the changer is tried again (twice), the first apply after a load sometimes fails when the fighter is not ready yet
 static void MvsDrawBadge();
+static uint64_t mvsBadgePrevUntil = 0;   // the match label preview (a sample label shown even when no match is running)
 static void MvsRememberFrame() {   // every few seconds, only while an option is on, the practice box is ticked and no online match runs
     const MvsCfg& m = Ex.mvs;
+    { static uint64_t nextW = 0; static std::string lastW; const uint64_t nt = GetTickCount64(); if (nt >= nextW) { nextW = nt + 250; const std::string w = t8e::StageWatch::WorldName(); if (w != lastW) { if (!lastW.empty()) { MvsNowClear(0); MvsNowClear(1); } lastW = w; } } }   // a new level loads the fighters again: a moveset put on by hand is gone
     MvsRoundSignal();
     { const unsigned ser = mvs::sh.serial.load(); if (ser != mvsJobSer) { mvsJobSer = ser; if (mvsJobChg && mvsJobSlot >= 0) {
         bool ok; { std::lock_guard lk(mvs::sh.m); ok = mvs::sh.resultOk; } mvsJobChg = false;
         if (ok) mvsFailTries[mvsJobSlot] = 0;
-        else if (mvsFailTries[mvsJobSlot] < 4) { mvsQuietSer = ser; ++mvsFailTries[mvsJobSlot]; mvsOnApplied[mvsJobSlot].clear(); mvsOnRetryAt[mvsJobSlot] = GetTickCount64() + 3500; gfx::LogLine(mvs::logMvs, "changer: the apply for player %d failed, trying again in about 3.5 s (try %d of 4)", mvsJobSlot + 1, mvsFailTries[mvsJobSlot]); }
+        else if (mvsFailTries[mvsJobSlot] < 4) { mvsQuietSer = ser; ++mvsFailTries[mvsJobSlot]; mvsOnApplied[mvsJobSlot].clear(); mvsOnRetryAt[mvsJobSlot] = GetTickCount64() + 5000; gfx::LogLine(mvs::logMvs, "changer: the apply for player %d failed, trying again in about 3.5 s (try %d of 4)", mvsJobSlot + 1, mvsFailTries[mvsJobSlot]); }
         else gfx::LogLine(mvs::logMvs, "changer: the apply for player %d failed again, giving up until the fighter loads next", mvsJobSlot + 1); } } }
     if (m.remKeep != mvsMemKeepWas) { if (mvsMemKeepWas == -1 && m.remKeep == 1) MvsMemLoad(); if (m.remKeep == 1) MvsMemSave(); else if (mvsMemKeepWas == 1) { std::error_code ec; std::filesystem::remove(MvsMemPath(), ec); } mvsMemKeepWas = m.remKeep; }
     MvsOnPublish();
     const bool onlineNow = MvsOnlineNow();
-    if (onlineNow != mvsWasOnline) { mvsWasOnline = onlineNow; if (onlineNow && MvsChgAny()) { gfx::LogLine(mvs::logMvs, "changer: an online match was found, the OFFLINE changer is paused until it ends"); for (int s = 0; s < 2; ++s) mvsMokuCur[s].clear(); } }
+    if (onlineNow != mvsWasOnline) { mvsWasOnline = onlineNow; if (onlineNow && MvsChgAny()) { gfx::LogLine(mvs::logMvs, "changer: an online match was found, the OFFLINE changer is paused until it ends"); for (int s = 0; s < 2; ++s) { mvsMokuCur[s].clear(); mvsOnApplied[s].clear(); MvsNowClear(s); } } }   // the fighters are loaded again for the online match: what was put on them is gone
     MvsOnPrompt(onlineNow);
     if (!m.remPlayers && !m.remChars && !(m.onPlay && onlineNow && (m.onWatch == 1 || MvsOnSomeoneSet())) && !MvsChgAny()) return;
     bool agreed = false; MvsOnStatus(&agreed);
     if (mvsPollReady.exchange(false)) {
         for (int s = 0; s < 2 && !MvsBusy() && !MvsMotOnBusy(); ++s) {
             const auto r = mvsPollRes[s]; MvsAutoSlot& a = mvsAuto[s]; const uint64_t now = GetTickCount64();
-            { const int mr = MvsMotOnTake(s); if (mr == 2) { if (mvsFailTries[s] < 4) { ++mvsFailTries[s]; mvsOnApplied[s].clear(); mvsOnRetryAt[s] = now + 3500; } } else if (mr == 3) Notify("MOVESETS ONLINE", MvsMotOnMsg(s).c_str(), 8.0); }
+            { const int mr = MvsMotOnTake(s); if (mr == 2) { if (mvsFailTries[s] < 4) { ++mvsFailTries[s]; mvsOnApplied[s].clear(); mvsOnRetryAt[s] = now + 5000; } } else if (mr == 3) Notify("MOVESETS ONLINE", MvsMotOnMsg(s).c_str(), 8.0); }
             if (!r.ok) { a.sawBad = true; a.ok = false; continue; }
             const bool restarted = mvsSeenRestart[s] != mvsRestartSerial; mvsSeenRestart[s] = mvsRestartSerial;
             bool reloaded = a.sawBad || a.chara != r.chara || (a.moves != r.moves && now - a.at > kGuardMs[std::clamp(m.remGuardIdx, 0, 4)]);
@@ -370,12 +376,13 @@ static void MvsRememberFrame() {   // every few seconds, only while an option is
                 }
                 if (reloaded) mvsRestoreMine[s] = false;   // the held "normal moveset" ends when the fighter loads again
                 const int meSlot = VoiceChat::localPlayerSlot.load();
+                const bool humanSide = meSlot >= 0 ? s == meSlot : s == 0;   // the fighter I control (the idle-wait of the other, CPU fighter is stricter)
                 if (mvsRestoreMine[s] || (agreed && s != meSlot && (MvsPeerNow().cats & 0x80))) {   // "put the normal moveset back": always allowed, mine or the opponent's
                     if (mvsOnApplied[s] != "@own") {
-                        if (motbridge::CanRestore(s)) { mvsOnApplied[s] = "@own"; a.at = now; MvsMotOnlineStart(s, std::wstring(), std::string(), true); break; }   // a motbin moveset was put on this fighter: undo it the same way
+                        if (motbridge::CanRestore(s)) { mvsOnApplied[s] = "@own"; MvsNowClear(s); a.at = now; MvsMotOnlineStart(s, std::wstring(), std::string(), true); break; }   // a motbin moveset was put on this fighter: undo it the same way
                         const std::wstring own = MvsFindOwn(mvs::NameOfPlayerId(r.chara));
-                        if (!own.empty()) { gfx::LogLine(mvs::logMvs, "changer: putting the normal moveset back on player %d", s + 1); mvsOnApplied[s] = "@own"; a.at = now; mvsApplyT0 = now; MvsApplyJob(own, mvs::NameOfPlayerId(r.chara) + " (normal moveset)", s, false, true); break; }
-                        gfx::LogLine(mvs::logMvs, "changer: no built file for character %lld to put back on player %d", r.chara, s + 1); mvsOnApplied[s] = "@own";
+                        if (!own.empty()) { gfx::LogLine(mvs::logMvs, "changer: putting the normal moveset back on player %d", s + 1); mvsOnApplied[s] = "@own"; MvsNowClear(s); a.at = now; mvsApplyT0 = now; MvsApplyJob(own, mvs::NameOfPlayerId(r.chara) + " (normal moveset)", s, false, true); break; }
+                        gfx::LogLine(mvs::logMvs, "changer: no built file for character %lld to put back on player %d", r.chara, s + 1); mvsOnApplied[s] = "@own"; MvsNowClear(s);
                     }
                     continue;
                 }
@@ -383,11 +390,16 @@ static void MvsRememberFrame() {   // every few seconds, only while an option is
                 { const int intro = agreed ? (m.onlIntroTied ? m.offIntro : m.onlIntro) : m.offIntro;   // "just before the round starts": wait for the intros (the 2nd restart of the frame counter after the load), at most 25 s
                   if (intro == 1 && MvsOnWanted(s, agreed, w) && w.label != mvsOnApplied[s] && mvsOnReloadAt[s] && now - mvsOnReloadAt[s] < (mvsRewindN == 0 ? 12000u : 60000u) && mvsRewindN < 2) { mvsDelayWaiting = true; continue; } }
                 if (!agreed && MvsOnWanted(s, agreed, w) && w.label != mvsOnApplied[s] && mvsOnReloadAt[s] && now - mvsOnReloadAt[s] < (std::max)(kOffDelayMs[std::clamp(m.offDelayIdx, 0, 6)], 2000u)) { mvsDelayWaiting = true; continue; }   // the delay chosen under the offline changer: let the intro start first
+                if (!agreed && MvsOnWanted(s, agreed, w) && w.label != mvsOnApplied[s] && now >= mvsOnRetryAt[s] && resbus::valid.load()) {   // never swap the moves of a fighter that is in the middle of a move (a CPU fighter swapped mid-move got stuck repeating that move); wait for its idle stance, at most 6 s
+                    const int mvNow = resbus::mv[s].load();
+                    if (mvNow >= 0 && mvNow < 32768) { if (!mvsIdleSince[s]) { mvsIdleSince[s] = now; gfx::LogLine(mvs::logMvs, "changer: player %d is in the middle of a move (%d), waiting for its idle stance before putting the moveset on", s + 1, mvNow); } { if (humanSide) { if (now - mvsIdleSince[s] < 6000) { mvsDelayWaiting = true; continue; } }   /* my own fighter (I may be pressing buttons in warm-up): a short wait, then it is put on as before */ else { static bool gaveUpLogged[2] = {false, false}; mvsDelayWaiting = true; if (now - mvsIdleSince[s] >= 30000 && !gaveUpLogged[s]) { gaveUpLogged[s] = true; gfx::LogLine(mvs::logMvs, "changer: player %d has not been in its idle stance for 30 s; the moveset is NOT forced on in the middle of a move (a fighter swapped mid-move can get stuck repeating it), it is put on as soon as the fighter is idle", s + 1); } continue; } }   }
+                    { static uint64_t idleOkAt[2] = {0, 0}; if (!idleOkAt[s]) idleOkAt[s] = now; if (mvNow >= 0 && mvNow < 32768) idleOkAt[s] = 0; else if (now - idleOkAt[s] < 350 && mvsFailTries[s] > 0) { mvsDelayWaiting = true; continue; } }   // after a failed try the fighter must be idle for a short moment before the next try
+                    mvsIdleSince[s] = 0; }
                 if (MvsOnWanted(s, agreed, w) && w.label != mvsOnApplied[s] && now >= mvsOnRetryAt[s] && (MvsChgAnyTime(s, agreed) || now - mvsOnReloadAt[s] < ((agreed ? (m.onlIntroTied ? m.offIntro : m.onlIntro) : m.offIntro) == 1 ? 90000u : (!agreed && mvsFailTries[s] > 0 ? 60000u : 20000u)))) {   // a failed apply is tried again for up to 60 s after the load (the first try of the second fighter only starts about 10 s in, so 20 s was too short and the try was dropped)
                     std::error_code ec; if (!std::filesystem::exists(w.file, ec)) continue;
                     gfx::LogLine(mvs::logMvs, "changer: putting '%s' on player %d (%.1f s after the fighter loaded)", w.label.c_str(), s + 1, (now - mvsOnReloadAt[s]) / 1000.0);
-                    if (MvsIsMot(w.label)) { MvsMotPick mp; if (MvsMotFind(w.label, &mp)) { mvsOnApplied[s] = w.label; a.at = now; mvsApplyT0 = now; MvsMotOnlineStart(s, mp.path, mp.code, false); } break; }   // a motbin folder: put on by the in-mod writer, not the engine
-                    mvsOnApplied[s] = w.label; a.at = now; mvsApplyT0 = now;
+                    if (MvsIsMot(w.label)) { MvsMotPick mp; if (MvsMotFind(w.label, &mp)) { mvsOnApplied[s] = w.label; MvsNowClear(s); a.at = now; mvsApplyT0 = now; MvsMotOnlineStart(s, mp.path, mp.code, false); } break; }   // a motbin folder: put on by the in-mod writer, not the engine
+                    mvsOnApplied[s] = w.label; MvsNowClear(s); a.at = now; mvsApplyT0 = now;
                     mvsJobChg = true; mvsJobSlot = s; mvsJobSer = mvs::sh.serial.load();
                     MvsApplyJob(w.file, w.label + (agreed ? " (online)" : " (changer)"), s, false, false);
                     if (!MvsBusy()) { gfx::LogLine(mvs::logMvs, "changer: the apply for player %d did not start (not allowed right now); trying again in a few seconds", s + 1); mvsOnApplied[s].clear(); mvsOnRetryAt[s] = now + 4000; }
@@ -503,6 +515,7 @@ static void MvsApplyJob(const std::wstring& file, const std::string& label, int 
             mvs::Json j;
             if (dry) { if (!c.Run((who + ": checking first").c_str(), {L"check-import-t8", file, slot}, 120000, &j).ok) return; }
             if (!c.Run((who + ": applying").c_str(), {L"import-t8", file, slot}, 240000, &j).ok) { c.Say("Why the engine could not find the fighter: " + MvsProbePlayers()); return; }
+            { const std::string raw = j.Text("source_character"); const bool num = !raw.empty() && raw.find_first_not_of("0123456789") == std::string::npos; MvsNowSet(s, num ? atoll(raw.c_str()) : -1, num ? std::string() : (raw.empty() ? label : raw)); }
             { std::string sc = j.Text("source_character"); if (!sc.empty() && sc.find_first_not_of("0123456789") == std::string::npos) sc = MvsCharText(atoll(sc.c_str())); c.Say(who + " now uses the moveset of " + (sc.empty() ? label : sc) + "."); }
         }
         mvs::ReadPlayers(c);
@@ -881,7 +894,16 @@ static void DrawMvsPlayers() {
         std::string line;
         if (!p.known) line = "not read yet";
         else if (!p.ok) line = "not available (" + mvs::Flat(p.error.empty() ? "no answer" : p.error, 70) + ")";
-        else { const std::string nm = mvs::NameOfPlayerId(p.chara); char b[160]; snprintf(b, sizeof b, "%s (character number %lld), %lld moves", nm.empty() ? "unknown character" : nm.c_str(), p.chara, p.moves); line = b; }
+        else { const std::string nm = mvs::NameOfPlayerId(p.chara); char b[160]; snprintf(b, sizeof b, "%s (character number %lld), %lld moves", nm.empty() ? "unknown character" : nm.c_str(), p.chara, p.moves); line = b;
+               long long mid; std::string mtext; { std::lock_guard<std::mutex> lk(mvsNowMx); mid = mvsNowManualId[s]; mtext = mvsNowManualText[s]; }   // a moveset put on by hand (Library apply) wins over what the changer noted
+               const std::string used = mid != -2 ? std::string() : mvsOnApplied[s];   // what the changer has put on this fighter (kept by the changer already: nothing is read here)
+               if (mid != -2) { if (mid != p.chara) line += ", but using the moves of " + (mid >= 0 ? MvsCharText(mid) : mtext); }
+               else if (!used.empty() && used != "@own") {
+                   std::string base = used; const size_t br = base.find(" ("); if (br != std::string::npos) base = base.substr(0, br); std::string lab = used;
+                   for (long long id = 0; id < 120; ++id) if (mvs::NameOfPlayerId(id) == base) { lab = used + " (" + std::to_string(id) + ")"; break; }
+                   const bool online = MvsOnlineNow() && MvsOnlineAgreed(); const int me = VoiceChat::localPlayerSlot.load();
+                   const bool moku = online ? (me == s ? MvsOnlMode() == 1 : (MvsPeerNow().flags & kNetIsMoku) != 0) : MvsOffMode(s) == 1;
+                   line += ", but using the moves of " + lab + (moku ? " (Mokujin mode)" : ""); } }
         ImGui::Text("Player %d (%s):", s + 1, s == 0 ? "left side" : "right side"); ImGui::SameLine(); ImGui::TextColored(p.ok ? ImVec4(0.45f, 0.9f, 0.55f, 1) : ImVec4(0.7f, 0.7f, 0.7f, 1), "%s", line.c_str());
     }
     ImGui::BeginDisabled(!MvsExeOk() || MvsBusy());
@@ -979,7 +1001,7 @@ static void DrawMvsDupDialog() {   // a window of its own (closes with Esc, with
                 for (size_t k = 0; k < g.items.size(); ++k) {
                     ImGui::PushID(static_cast<int>(k));
                     if (k == 0) ImGui::TextDisabled("keep   %s", g.items[k].label.c_str()); else { ImGui::Checkbox("##del", &g.items[k].del); ImGui::SameLine(); ImGui::TextUnformatted(g.items[k].label.c_str()); }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Utf8(g.items[k].path).c_str());
+                    if (ImGui::IsItemHovered()) TipShow("%s", Utf8(g.items[k].path).c_str());
                     ImGui::PopID();
                 }
                 ImGui::TreePop();
@@ -1029,7 +1051,7 @@ static void MvsFileMenu(const mvs::Entry& e) {   // the same list in the right-c
     if (ImGui::MenuItem("Apply to Player 1", nullptr, false, canApply)) MvsApplyJob(e.path, e.label, 0);
     if (ImGui::MenuItem("Apply to Player 2", nullptr, false, canApply)) MvsApplyJob(e.path, e.label, 1);
     if (ImGui::MenuItem("Apply to both", nullptr, false, canApply)) MvsApplyJob(e.path, e.label, 2);
-    if (!canApply && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(!mvs::GameCanApply(e.game) ? "Files for this game cannot be put on a Tekken 8 fighter (only Tekken 8 and Tekken 7 files can)." : "Tick the practice-only box under the list first.");
+    if (!canApply && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow(!mvs::GameCanApply(e.game) ? "Files for this game cannot be put on a Tekken 8 fighter (only Tekken 8 and Tekken 7 files can)." : "Tick the practice-only box under the list first.");
     ImGui::Separator();
     if (ImGui::MenuItem("Duplicate", nullptr, false, idle)) MvsDuplicateJob(e.path);
     if (ImGui::MenuItem("Rename...", nullptr, false, idle)) MvsOpenOps(e, 1);
@@ -1269,7 +1291,7 @@ static void OfFileMenu(const OfEnt& f) {   // the right-click menu of a motbin f
     if (ImGui::MenuItem("Apply to Player 1", nullptr, false, canApply)) MvsMotLibPut(f, 0);
     if (ImGui::MenuItem("Apply to Player 2", nullptr, false, canApply)) MvsMotLibPut(f, 1);
     if (ImGui::MenuItem("Apply to both", nullptr, false, canApply)) MvsMotLibPut(f, 2);
-    if (!canApply && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(MvsOnlineNow() ? "Not in an online match (use the Online practice tab)." : !f.motOk ? "This folder's moveset.motbin does not look right." : "Tick the practice-only box under the list first.");
+    if (!canApply && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow(MvsOnlineNow() ? "Not in an online match (use the Online practice tab)." : !f.motOk ? "This folder's moveset.motbin does not look right." : "Tick the practice-only box under the list first.");
     if (ImGui::MenuItem("Put Player 1 back to its own moveset", nullptr, false, idle && !MvsOnlineNow())) MvsMotLibPut(f, 3);
     if (ImGui::MenuItem("Put Player 2 back", nullptr, false, idle && !MvsOnlineNow())) MvsMotLibPut(f, 4);
     ImGui::Separator();
@@ -1412,7 +1434,7 @@ static void DrawMvsLibraryList(float height) {
         const mvs::Entry& e = mvsLib[view[r]]; ImGui::PushID(view[r]);
         const float w = ImGui::GetContentRegionAvail().x;
         if (ImGui::Selectable(e.label.c_str(), e.path == mvsSel, ImGuiSelectableFlags_AllowDoubleClick)) { mvsSel = e.path; libPickMot = false; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s%s%s\nRight-click for more commands.", e.file.c_str(), e.game == "T7" ? "Tekken 7 file (converted when applied)" : mvs::GameCanApply(e.game) ? "Tekken 8 file" : "A file for another game: it can be kept here but not put on a Tekken 8 fighter.", e.info.empty() ? "" : "\nthe engine says: ", e.info.c_str());
+        if (ImGui::IsItemHovered()) TipShow("%s\n%s%s%s\nRight-click for more commands.", e.file.c_str(), e.game == "T7" ? "Tekken 7 file (converted when applied)" : mvs::GameCanApply(e.game) ? "Tekken 8 file" : "A file for another game: it can be kept here but not put on a Tekken 8 fighter.", e.info.empty() ? "" : "\nthe engine says: ", e.info.c_str());
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { mvsSel = e.path; libPickMot = false; }
         if (ImGui::BeginPopupContextItem("##mvsctx")) { MvsFileMenu(e); ImGui::EndPopup(); }
         { const char* src = MvsSourceOf(e); ImGui::SameLine(w * 0.34f); if (*src) { ImGui::TextColored(MvsSourceColor(src), "%s", src); ImGui::SameLine(); } ImGui::TextDisabled(".tkmvst"); }
@@ -1430,7 +1452,7 @@ static void DrawMvsLibraryList(float height) {
         if (!head) { head = true; ImGui::Separator(); ImGui::TextDisabled("Folders with moveset.motbin (from the game's Mods\\Movesets folder)"); }
         ImGui::PushID(static_cast<int>(100000 + i)); const float w = ImGui::GetContentRegionAvail().x;
         if (ImGui::Selectable(label.c_str(), libPickMot && ofSel == f.name)) { ofSel = f.name; libPickMot = true; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nA folder with moveset.motbin / .anmbin. It is listed here with the other movesets, Select it and use the Apply buttons below (offline Practice only, same character only). More in the Other formats tab.", Utf8(f.p.wstring()).c_str());
+        if (ImGui::IsItemHovered()) TipShow("%s\nA folder with moveset.motbin / .anmbin. It is listed here with the other movesets, Select it and use the Apply buttons below (offline Practice only, same character only). More in the Other formats tab.", Utf8(f.p.wstring()).c_str());
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { ofSel = f.name; libPickMot = true; }
         if (ImGui::BeginPopupContextItem("##ofctx")) { OfFileMenu(f); ImGui::EndPopup(); }
         ImGui::SameLine(w * 0.34f); ImGui::TextColored(f.kind == "imported" ? ImVec4(0.62f, 0.78f, 1.0f, 1) : MvsSourceColor(f.kind.c_str()), "%s", f.kind.c_str()); ImGui::SameLine(); ImGui::TextDisabled(".motbin");
@@ -1623,19 +1645,34 @@ static void MvsRestoreNow() {   // "put my normal moveset back": my fighter onli
 }
 static void MvsPresetStep(int sc, int dir) { const int n = Ex.mvs.preN[sc]; if (n <= 0) return; const int cur = Ex.mvs.preAct[sc]; MvsPresetActivate(sc, cur < 0 ? (dir > 0 ? 0 : n - 1) : (cur + dir + n) % n); }
 static void MvsDrawBadge() {   // optional small label while a changer is in use: who is using what
-    if (!Ex.mvs.badge) return;
+    const uint64_t nowT = GetTickCount64(); const bool prev = mvsBadgePrevUntil > nowT;
+    if (!Ex.mvs.badge && !prev) return;
     const bool online = MvsOnlineNow() && MvsOnlineAgreed(); const int me = VoiceChat::localPlayerSlot.load();
-    if (!online && !MvsChgAny()) return;
-    auto desc = [&](int s) { mvs::PlayerInfo p; { std::lock_guard lock(mvs::playersMutex); p = mvs::players[s]; }
-        std::string who = (p.ok && p.chara >= 0) ? MvsCharText(p.chara) : std::string("?");
-        const std::string a = mvsOnApplied[s];
-        auto withNum = [](const std::string& label) {   // "King" -> "King (4)": the number the game uses for that character, as for the fighter itself (a name that is not found stays as it is)
-            std::string base = label; const size_t br = base.find(" ("); if (br != std::string::npos) base = base.substr(0, br);
-            for (long long id = 0; id < 120; ++id) if (mvs::NameOfPlayerId(id) == base) return Ex.mvs.charNumOnly ? std::to_string(id) : label + " (" + std::to_string(id) + ")";
-            return label; };
-        return who + (a.empty() ? " (own moveset)" : a == "@own" ? " (own moveset, put back)" : " using " + withNum(a)); };
+    // WHEN to show it. A fight is known from the engine part (a stale answer counts as no fight); without the engine part the old rule is used (a changer is in use, or an online match).
+    const bool known = vfx::engineOk.load(); const bool fight = known ? vfx::FightNow() : (online || MvsChgAny());
+    const bool offViable = !MvsOnlineNow() && MvsChgAny(), onlViable = online;   // a paired online opponent pauses the offline changer even when no online agreement exists: then nothing is shown
+    const int when = std::clamp(Ex.mvs.badgeWhen, 0, 4);
+    bool cond = false;
+    switch (when) { case 0: cond = fight && (offViable || onlViable); break; case 1: cond = fight; break; case 2: cond = online || MvsChgAny(); break;
+                    case 3: cond = fight && onlViable; break; default: cond = fight && offViable; break; }
+    static bool latch = false; static std::string badgeWorld;   // once it has shown in this fight or warm-up it stays until you are back in the menu, even if you switch the changer off in the middle
+    { const std::string w = t8e::StageWatch::WorldName(); if (w != badgeWorld) { badgeWorld = w; latch = false; } }   // a new level (loading screen, next match, rematch): look again whether a change is possible in this session
+    if (when == 2) latch = false; else if (!fight) latch = false; else if (cond) latch = true;
+    const bool real = Ex.mvs.badge && (when == 2 ? cond : (cond || (latch && fight)));
+    if (!real && !prev) return;
     std::string t;
-    if (online && me >= 0) t = "You: " + desc(me) + "   |   Opponent: " + desc(1 - me); else t = "Player 1: " + desc(0) + "   |   Player 2: " + desc(1);
+    if (!real) t = "PREVIEW:  Player 1: Reina using Zafina (22)   |   Player 2: Kazuya (own moveset)";
+    else {
+        auto desc = [&](int s) { mvs::PlayerInfo p; { std::lock_guard lock(mvs::playersMutex); p = mvs::players[s]; }
+            std::string who = (p.ok && p.chara >= 0) ? MvsCharText(p.chara) : std::string("?");
+            const std::string a = mvsOnApplied[s];
+            auto withNum = [](const std::string& label) {   // "King" -> "King (4)": the number the game uses for that character, as for the fighter itself (a name that is not found stays as it is)
+                std::string base = label; const size_t br = base.find(" ("); if (br != std::string::npos) base = base.substr(0, br);
+                for (long long id = 0; id < 120; ++id) if (mvs::NameOfPlayerId(id) == base) return Ex.mvs.charNumOnly ? std::to_string(id) : label + " (" + std::to_string(id) + ")";
+                return label; };
+            return who + (a.empty() ? " (own moveset)" : a == "@own" ? " (own moveset, put back)" : " using " + withNum(a)); };
+        if (online && me >= 0) t = "You: " + desc(me) + "   |   Opponent: " + desc(1 - me); else t = "Player 1: " + desc(0) + "   |   Player 2: " + desc(1);
+    }
     ImFont* font = ImGui::GetFont(); const float fs = ImGui::GetFontSize() * std::clamp(Ex.mvs.badgeSize, 100, 400) / 100.0f;
     const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t.c_str()); const ImVec2 ds = ImGui::GetIO().DisplaySize; const ImVec2 pos((ds.x - sz.x) * 0.5f, 10.0f);
     ImDrawList* dl = ImGui::GetForegroundDrawList(); dl->AddRectFilled(ImVec2(pos.x - 8, pos.y - 3), ImVec2(pos.x + sz.x + 8, pos.y + sz.y + 3), IM_COL32(0, 0, 0, 150), 4.0f); dl->AddText(font, fs, pos, IM_COL32(255, 255, 255, 230), t.c_str());
@@ -1687,16 +1724,31 @@ static void DrawMvsPresets(int sc) {   // up to 10 presets for the offline (sc 0
     Tip("Deletes this section's presets and their keys and puts 'where it is used' back to its default.");
     ImGui::PopID();
 }
-static void DrawMvsBadgeControls(const char* id) {   // the match label: on/off, size, and number-only characters (the same settings in the offline and the online section)
+static void DrawMvsBadgeControls(const char* id) {   // the match label: on/off, when it shows, size, and number-only characters (the same settings in the offline and the online section)
     MvsCfg& m = Ex.mvs; ImGui::PushID(id);
     ImGui::TextDisabled("MATCH LABEL (both tickboxes are OFF by default)");
     if (ImGui::Checkbox("Show a small label in the match: what each side is using", &m.badge)) SaveAllSettings();
     Tip("Default OFF. Shows a label at the top of the screen with the character and moveset of each player. The same setting is in the offline section and the Online practice tab.");
     ImGui::BeginDisabled(!m.badge);
+    { static const char* wn[] = {"Only when a moveset change is possible (default)", "In every fight and warm-up, until the main menu", "Always, also in the menus", "Only online, where a change is possible", "Only offline (warm-up, offline fights), where a change is possible"};
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 31.0f);
+      if (ImGui::BeginCombo("When to show it##badgewhen", wn[std::clamp(m.badgeWhen, 0, 4)])) { for (int i = 0; i < 5; ++i) if (ImGui::Selectable(wn[i], i == m.badgeWhen)) { m.badgeWhen = i; SaveAllSettings(); } ImGui::EndCombo(); }
+      Tip("When the label is drawn on the game screen.\n"
+          "- Only when a moveset change is possible (default): in a warm-up or fight where one of your changers (Mokujin or a chosen moveset) is on offline, or in an online match where the online changer is agreed with your opponent. Not in the menus.\n"
+          "- In every fight and warm-up, until the main menu: whenever a fight or warm-up is running, even with no changer on.\n"
+          "- Always, also in the menus: the way it worked before (offline: whenever a changer is on).\n"
+          "- Only online / Only offline: the same as the first choice, but only for that kind of match.\n"
+          "Once it has appeared in a fight or warm-up it stays until you are back in the menu, even if you switch the changer off in the middle."); }
+    ImGui::SameLine(); if (ImGui::SmallButton("R##badgewhenr")) { m.badgeWhen = 0; SaveAllSettings(); } Tip("Back to the default: only when a moveset change is possible.");
     ImGui::SetNextItemWidth(260); if (ImGui::SliderInt("Label size", &m.badgeSize, 100, 400, "%d%%")) SaveAllSettings();
     Tip("How big the label is: 100% is the normal text size, 400% is four times bigger. Default 170%.");
     ImGui::SameLine(); if (ImGui::SmallButton("Reset size")) { m.badgeSize = 170; SaveAllSettings(); }
     ImGui::EndDisabled();
+    { const bool onP = mvsBadgePrevUntil > GetTickCount64();
+      if (ImGui::Button(onP ? "Close the label preview##badgeprev" : (m.badgePrevKeep ? "Preview the label (stays on)##badgeprev" : "Preview the label (10 s)##badgeprev"))) mvsBadgePrevUntil = onP ? 0 : (m.badgePrevKeep ? UINT64_MAX : GetTickCount64() + 10000);
+      Tip("Shows a sample label at the top of the game screen with your size, so you can set it up without being in a match. Works even when the tickbox above is off. Press again to close it.");
+      ImGui::SameLine(); if (ImGui::Checkbox("Keep the preview on until I close it##badgeprevkeep", &m.badgePrevKeep)) { SaveAllSettings(); if (!m.badgePrevKeep && mvsBadgePrevUntil == UINT64_MAX) mvsBadgePrevUntil = GetTickCount64() + 10000; }
+      Tip("OFF by default: the preview closes by itself after 10 seconds. ON: it stays until you press 'Close the label preview'. This tickbox belongs to this preview only."); }
     if (ImGui::Checkbox("Show characters as a number only (hide the names)", &m.charNumOnly)) SaveAllSettings();
     Tip("Default OFF: characters are shown with number and name, for example 'Jin (17)'. Tick it to show only the number the game uses.");
     ImGui::PopID();
@@ -2540,8 +2592,8 @@ static void DrawMvsResearchTab() {
 
 
 // ---------------------------------------------------------------- tab: Online practice (both players must agree)
-static void MvsResetChanger() { MvsRestoreClear(); MvsCfg& m = Ex.mvs; m.charNumOnly = false; m.badgeSize = 170; m.chgMode[0] = m.chgMode[1] = 0; m.chgPick[0].clear(); m.chgPick[1].clear(); m.mokuNoRepeat = true; m.mokuPool = 0; m.onTiming = 0; m.offDelayIdx = 4; m.offIntro = 0; m.onlIntro = 0; m.onlIntroTied = true; m.badge = false; for (int i = 0; i < 10; ++i) { m.pre[0][i] = {}; m.preKey[0][i] = 0; } m.preN[0] = 0; m.preAct[0] = -1; m.preWhere[0] = 0; for (auto& x : mvsMokuCur) x.clear(); for (auto& x : mvsOnApplied) x.clear(); SaveAllSettings(); }
-static void MvsResetOnline() { MvsRestoreClear(); MvsCfg& m = Ex.mvs; m.badgeSize = 170; m.oppGames = 0; m.oppFmt = 1; for (int i = 0; i < 10; ++i) { m.pre[1][i] = {}; m.preKey[1][i] = 0; } m.preN[1] = 0; m.preAct[1] = -1; m.preWhere[1] = 1; m.onlMode = 0; m.onlPick.clear(); m.onlPool = 0; m.onlTiming = 0; m.onlNoRepeat = true; for (auto& x : mvsMokuOnl) x.clear(); m.allowFly = true; m.allowMoku = true; m.onWatch = 0; Ex.mvs.onPlay = true; for (auto& x : mvsMokuCur) x.clear(); for (auto& x : mvsOnApplied) x.clear(); SaveAllSettings(); }
+static void MvsResetChanger() { MvsRestoreClear(); MvsCfg& m = Ex.mvs; m.charNumOnly = false; m.badgeSize = 170; m.badgeWhen = 0; m.badgePrevKeep = false; mvsBadgePrevUntil = 0; m.chgMode[0] = m.chgMode[1] = 0; m.chgPick[0].clear(); m.chgPick[1].clear(); m.mokuNoRepeat = true; m.mokuPool = 0; m.onTiming = 0; m.offDelayIdx = 4; m.offIntro = 0; m.onlIntro = 0; m.onlIntroTied = true; m.badge = false; for (int i = 0; i < 10; ++i) { m.pre[0][i] = {}; m.preKey[0][i] = 0; } m.preN[0] = 0; m.preAct[0] = -1; m.preWhere[0] = 0; for (auto& x : mvsMokuCur) x.clear(); for (auto& x : mvsOnApplied) x.clear(); SaveAllSettings(); }
+static void MvsResetOnline() { MvsRestoreClear(); MvsCfg& m = Ex.mvs; m.badgeSize = 170; m.badgeWhen = 0; m.badgePrevKeep = false; mvsBadgePrevUntil = 0; m.oppGames = 0; m.oppFmt = 1; for (int i = 0; i < 10; ++i) { m.pre[1][i] = {}; m.preKey[1][i] = 0; } m.preN[1] = 0; m.preAct[1] = -1; m.preWhere[1] = 1; m.onlMode = 0; m.onlPick.clear(); m.onlPool = 0; m.onlTiming = 0; m.onlNoRepeat = true; for (auto& x : mvsMokuOnl) x.clear(); m.allowFly = true; m.allowMoku = true; m.onWatch = 0; Ex.mvs.onPlay = true; for (auto& x : mvsMokuCur) x.clear(); for (auto& x : mvsOnApplied) x.clear(); SaveAllSettings(); }
 static void DrawMvsOnlineTab() {
     MvsCfg& m = Ex.mvs; MvsLibRefresh();
     ImGui::TextWrapped("EXPERIMENTAL. Lets two players who both run this mod use their own character's moveset in an online practice, quick match or lobby match. Nothing happens unless BOTH of you tick the box below. Each of you changes only your own player, independently of the other. Changing game data online can make a match desync or disconnect, and may be against the game's rules; never use it in ranked matches. Use it at your own risk.");

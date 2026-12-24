@@ -14,6 +14,7 @@
 #include "Engine/game/Gameplay.h"
 #include "Engine/game/GameThread.h"
 #include "Engine/mods/Console.h"
+#include "Engine/mods/EffectControl.h"
 #include "Engine/mods/FovChanger.h"
 #include "Engine/mods/FpsUnlocker.h"
 #include "Engine/mods/GraphicsSettings.h"
@@ -23,6 +24,9 @@
 #include "Engine/mods/NetworkLag.h"
 #include "Engine/mods/PerformanceTweaks.h"
 #include "Engine/mods/ShowFlags.h"
+#include "Engine/mods/StageProbe.h"
+#include "Engine/mods/StageWatch.h"
+#include "Engine/mods/StageLook.h"
 #include "Engine/mods/Upscaling.h"
 #include "Engine/render/FsrUpscaler.h"
 
@@ -42,6 +46,8 @@ struct Mods {
     std::shared_ptr<FsrUpscaler> fsr;
     std::shared_ptr<Gameplay> gameplay;
     std::shared_ptr<GameThread> gameThread;
+    std::shared_ptr<StageLook> stageLook;
+    std::shared_ptr<EffectControl> effects;
 };
 
 // Called once from the mod's start-up thread. Returns at once; the work is done on its own thread.

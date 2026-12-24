@@ -136,7 +136,7 @@ static void EngBuildLines(const ImGuiIO& io) {
         case 22: if (havePeer && pings.size() > 1) { float s = 0; for (size_t i = 1; i < pings.size(); ++i) s += std::fabs(static_cast<float>(pings[i] - pings[i - 1])); const float j = s / static_cast<float>(pings.size() - 1); v = EngFmt("%.0f ms", j); l.sev = j > 30 ? 2 : j > 15 ? 1 : 0; } else v = havePeer ? "measuring..." : "no opponent"; break;
         case 23: if (!m) { engineOnly(); break; } else v = !m->matchmaking->Available() ? "not found in this game version" : m->matchmaking->Enabled() ? EngFmt("on, %d restart%s", m->matchmaking->Fixes(), m->matchmaking->Fixes() == 1 ? "" : "s") : "off"; break;
         case 24: if (!m) { engineOnly(); break; } else { auto& p = *m->performance; std::string t; const auto add = [&](bool on, const std::string& s) { if (on) t += (t.empty() ? "" : ", ") + s; }; add(p.m_defaultMaterials.load(), EngFmt("plain materials (%d)", p.m_replacedCount.load())); add(p.m_disableEffects.load(), "no effects"); add(p.m_simplifiedStage, "simple stage"); add(p.m_disableAllLights, "no lights"); add(p.m_disableClothPhysics, "no cloth"); add(p.m_disableCameraShakes, "no shake"); v = t.empty() ? "none" : t; } break;
-        case 25: if (!m) { engineOnly(); break; } else { auto& g = *m->graphics; std::string t; const auto add = [&](bool on, const char* s) { if (on) t += (t.empty() ? "" : ", ") + std::string(s); }; add(g.CharacterLightsOff(), "fighter lights off"); add(g.WaterLightingOff(), "water lights off"); add(g.OtherLightsOff(), "other lights off"); add(g.CustomLightColour(), "own light colour"); add(g.HideHud(), "HUD hidden"); add(g.PostProcessingOff(), "post-processing off"); v = t.empty() ? "none" : t; } break;
+        case 25: if (!m) { engineOnly(); break; } else { auto& g = *m->graphics; std::string t; const auto add = [&](bool on, const char* s) { if (on) t += (t.empty() ? "" : ", ") + std::string(s); }; add(g.CharacterLightsOff(), "fighter lights off"); add(g.WaterLightingOff(), "water lights off"); add(g.OtherLightsOff(), "other lights off"); add(g.CustomLightColour(), "own light colour"); add(g.HideHud(), "HUD hidden"); add(g.GlassFixOn(), "glass fix"); add(g.PostProcessingOff(), "post-processing off"); v = t.empty() ? "none" : t; } break;
         case 26: v = m ? EngYesNo(m->interpolation->Enabled()) : "engine part not ready"; break;
         case 27: if (comp.ok) { v = EngFmt("%.0f %%", comp.cpuPct); l.sev = comp.cpuPct > 90 ? 1 : 0; } else v = "..."; break;
         case 28: v = comp.memoryMb > 0 ? EngFmt("%.1f GB", comp.memoryMb / 1024.0f) : "..."; break;
@@ -245,6 +245,7 @@ static void EngInfoDraw(const ImGuiIO& io, ImFont*) {
     if (isOpen || hover || preview || e.slide == 0) engInfoSlide.cur = mn;
     else { const float k = std::clamp(io.DeltaTime * 12.0f, 0.0f, 1.0f); engInfoSlide.cur.x += (want.x - engInfoSlide.cur.x) * k; engInfoSlide.cur.y += (want.y - engInfoSlide.cur.y) * k; if (std::fabs(want.x - engInfoSlide.cur.x) < 0.5f && std::fabs(want.y - engInfoSlide.cur.y) < 0.5f) engInfoSlide.cur = want; }
     mn = ImVec2(std::round(engInfoSlide.cur.x), std::round(engInfoSlide.cur.y)); const ImVec2 mx(mn.x + w, mn.y + h);
+    engInfoSlide.lastMn = mn; engInfoSlide.lastMx = mx;   // so the box knows its own rectangle from the last frame and does not treat it as something in the way (it then comes back when the camera window is gone)
     // background and border
     const int a = std::clamp(c.alpha, 10, 100); const float rad = static_cast<float>(c.round) * base / 16.0f;
     if (c.bgAlpha > 0) dl->AddRectFilled(mn, mx, OvPack(c.bg, c.bgAlpha * a / 100), rad);
@@ -301,54 +302,9 @@ static void EngOvToggle() {
 static void EngOvReset() {
     const int key = Ex.eov.key; Ex.eov = EngOvCfg(); Ex.eov.key = key; engLines.clear(); engInfoSlide = EngSlideState(); SaveAllSettings();
 }
-static void DrawGraphicsInfoTab() {
+// The LOOK and MOVE sections of the info overlay (size, opacity, text, font, colours, position, drag). Shown on the Info overlay tab and in FPS & ENGINE > Frame rate: one setting, two places.
+static void EngOvLookSections() {
     EngOvCfg& e = Ex.eov; OvCfg& c = e.box; const EngOvCfg def;
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 42.0f);
-    ImGui::TextWrapped("Live numbers on the game screen: frame rate, the upscaler, the match, your computer and more. Pick the rows you want. It is OFF by default and only measures; it never changes the game.");
-    ImGui::PopTextWrapPos();
-    if (ImGui::CollapsingHeader("SHOW THE OVERLAY", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::Checkbox("Show the info overlay on the game screen##engov", &c.on)) SaveAllSettings();
-        Tip("OFF by default. Draws the rows you ticked below on top of the game. While it is off nothing is measured. The same switch is at the top of the Engine & FPS tab.");
-        ImGui::SameLine();
-        { const bool on = engPreviewUntil > GetTickCount64(); if (ImGui::Button(on ? "Close preview##engovpv" : "Preview for 15 seconds##engovpv")) OvPreviewToggle(&engPreviewUntil, 15000); }
-        Tip("Shows the overlay for 15 seconds even when the tickbox is off, so you can place it. Press again to close. You can drag it with the left mouse button while the menu is open.");
-        HotkeyRow("Key: show / hide the overlay", 84, &e.key, "Unassigned by default. Switches the info overlay on or off in the game. The same switch as the tickbox above.");
-        ImGui::SetNextItemWidth(300.0f);
-        if (ImGui::BeginCombo("Quick choice of rows##engovpre", "pick a ready-made list...")) {
-            const auto& ps = EngRowPresets();
-            for (size_t i = 0; i < ps.size(); ++i) {
-                if (ImGui::Selectable(ps[i].name)) {
-                    std::string r(static_cast<size_t>(kEngRowCount), '0');
-                    if (ps[i].name == std::string("Everything")) r.assign(static_cast<size_t>(kEngRowCount), '1'); else for (int id : ps[i].rows) r[static_cast<size_t>(id)] = '1';
-                    e.rows = r; engLines.clear(); SaveAllSettings();
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", ps[i].tip);
-            }
-            ImGui::EndCombo();
-        }
-        Tip("Replaces the ticked rows below with a ready-made list. You can still tick or untick single rows afterwards.");
-    }
-    if (ImGui::CollapsingHeader("WHAT TO SHOW (tick the rows)")) {
-        EngNote("Each group is a drop-down. Point at a row to read what it means. Rows that need the engine part (Engine & FPS) show 'engine part not ready' until the game has loaded.");
-        for (int g = 0; g < 5; ++g) {
-            int on = 0, total = 0; for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) { ++total; if (EngRowOn(id)) ++on; }
-            char hd[96]; snprintf(hd, sizeof hd, "%s  (%d of %d shown)###engovg%d", kEngGroupNames[g], on, total, g);
-            if (!ImGui::CollapsingHeader(hd)) continue;
-            ImGui::PushID(g);
-            if (ImGui::SmallButton("All in this group")) { for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) EngRowSet(id, true); engLines.clear(); SaveAllSettings(); }
-            Tip("Ticks every row of this group.");
-            ImGui::SameLine(); if (ImGui::SmallButton("None in this group")) { for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) EngRowSet(id, false); engLines.clear(); SaveAllSettings(); }
-            Tip("Unticks every row of this group.");
-            for (int id = 0; id < kEngRowCount; ++id) {
-                if (kEngRows[id].group != g) continue;
-                bool v = EngRowOn(id); ImGui::PushID(id);
-                if (ImGui::Checkbox(kEngRows[id].name, &v)) { EngRowSet(id, v); engLines.clear(); SaveAllSettings(); }
-                Tip(kEngRows[id].tip);
-                ImGui::PopID();
-            }
-            ImGui::PopID();
-        }
-    }
     if (ImGui::CollapsingHeader("LOOK: layout, size, colours")) {
         static const char* const lay[] = {"List: names on the left, numbers on the right", "One line: everything in a single row"};
         ImGui::SetNextItemWidth(340.0f); int l2 = std::clamp(e.layout, 0, 1);
@@ -401,6 +357,56 @@ static void DrawGraphicsInfoTab() {
         if (ImGui::Button("Reset position and size##engovpos")) { c.x = def.box.x; c.y = def.box.y; c.size = def.box.size; c.w = 0; SaveAllSettings(); }
         Tip("Puts the overlay back to its default place and size. Rows, colours and the other options are kept.");
     }
+}
+static void DrawGraphicsInfoTab() {
+    EngOvCfg& e = Ex.eov; OvCfg& c = e.box; const EngOvCfg def;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 42.0f);
+    ImGui::TextWrapped("Live numbers on the game screen: frame rate, the upscaler, the match, your computer and more. Pick the rows you want. It is OFF by default and only measures; it never changes the game.");
+    ImGui::PopTextWrapPos();
+    if (ImGui::CollapsingHeader("SHOW THE OVERLAY", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::Checkbox("Show the info overlay on the game screen##engov", &c.on)) SaveAllSettings();
+        Tip("OFF by default. Draws the rows you ticked below on top of the game. While it is off nothing is measured. The same switch is at the top of the Engine & FPS tab.");
+        ImGui::SameLine();
+        { const bool on = engPreviewUntil > GetTickCount64(); if (ImGui::Button(on ? "Close preview##engovpv" : "Preview for 15 seconds##engovpv")) OvPreviewToggle(&engPreviewUntil, 15000); }
+        Tip("Shows the overlay for 15 seconds even when the tickbox is off, so you can place it. Press again to close. You can drag it with the left mouse button while the menu is open.");
+        HotkeyRow("Key: show / hide the overlay", 84, &e.key, "Unassigned by default. Switches the info overlay on or off in the game. The same switch as the tickbox above.");
+        ImGui::SetNextItemWidth(300.0f);
+        if (ImGui::BeginCombo("Quick choice of rows##engovpre", "pick a ready-made list...")) {
+            const auto& ps = EngRowPresets();
+            for (size_t i = 0; i < ps.size(); ++i) {
+                if (ImGui::Selectable(ps[i].name)) {
+                    std::string r(static_cast<size_t>(kEngRowCount), '0');
+                    if (ps[i].name == std::string("Everything")) r.assign(static_cast<size_t>(kEngRowCount), '1'); else for (int id : ps[i].rows) r[static_cast<size_t>(id)] = '1';
+                    e.rows = r; engLines.clear(); SaveAllSettings();
+                }
+                if (ImGui::IsItemHovered()) TipShow("%s", ps[i].tip);
+            }
+            ImGui::EndCombo();
+        }
+        Tip("Replaces the ticked rows below with a ready-made list. You can still tick or untick single rows afterwards.");
+    }
+    if (ImGui::CollapsingHeader("WHAT TO SHOW (tick the rows)")) {
+        EngNote("Each group is a drop-down. Point at a row to read what it means. Rows that need the engine part (Engine & FPS) show 'engine part not ready' until the game has loaded.");
+        for (int g = 0; g < 5; ++g) {
+            int on = 0, total = 0; for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) { ++total; if (EngRowOn(id)) ++on; }
+            char hd[96]; snprintf(hd, sizeof hd, "%s  (%d of %d shown)###engovg%d", kEngGroupNames[g], on, total, g);
+            if (!ImGui::CollapsingHeader(hd)) continue;
+            ImGui::PushID(g);
+            if (ImGui::SmallButton("All in this group")) { for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) EngRowSet(id, true); engLines.clear(); SaveAllSettings(); }
+            Tip("Ticks every row of this group.");
+            ImGui::SameLine(); if (ImGui::SmallButton("None in this group")) { for (int id = 0; id < kEngRowCount; ++id) if (kEngRows[id].group == g) EngRowSet(id, false); engLines.clear(); SaveAllSettings(); }
+            Tip("Unticks every row of this group.");
+            for (int id = 0; id < kEngRowCount; ++id) {
+                if (kEngRows[id].group != g) continue;
+                bool v = EngRowOn(id); ImGui::PushID(id);
+                if (ImGui::Checkbox(kEngRows[id].name, &v)) { EngRowSet(id, v); engLines.clear(); SaveAllSettings(); }
+                Tip(kEngRows[id].tip);
+                ImGui::PopID();
+            }
+            ImGui::PopID();
+        }
+    }
+    EngOvLookSections();
     ImGui::Spacing();
     if (GfxResetButton("Reset the info overlay##engovreset", "Everything on this tab back to its default: overlay off, standard rows, default place, size and look. Your hotkey is kept. Other Graphics tabs are not touched.")) EngOvReset();
 }

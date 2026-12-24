@@ -134,7 +134,7 @@ namespace {
             text.starts_with("player-record ") || text.starts_with("Steam diagnostics started") ||
             text.starts_with("passive Steam diagnostics stopped")) {
             const bool error = text.find("send failed") != text.npos || text.find("timeout") != text.npos ||
-                text.find("binding=") != text.npos || text.find("no-ACK") != text.npos ||
+                text.find("binding=") != text.npos ||
                 (text.starts_with("steam-probe send-result=") && !text.starts_with("steam-probe send-result=1 "));
             if (error) console::AddLogError("[Voice] " + std::string(text));
             else console::AddLog("[Voice] " + std::string(text));

@@ -26,13 +26,15 @@ static const char* FdKindText(int k) {
     default: return "checking...";
     }
 }
+static bool FdWhenOff(bool online) { const int w = menu::frameAdvantageHints.when; return w == 1 ? online : w == 2 ? !online : false; }   // the 'where' choice: 1 offline only, 2 online only
 static bool FdNeedOpp() { return globals::fdMutual || menu::frameAdvantageHints.onlyWithOpp; }   // the Mutual package: always
 static uint8_t FdMyFlags() {
     const auto& h = menu::frameAdvantageHints;
-    return static_cast<uint8_t>((h.master ? 1 : 0) | ((h.master && h.enabled) ? 2 : 0) | ((h.master && h.throwTimeline) ? 4 : 0) | ((h.master && h.centre) ? 8 : 0) | (FdNeedOpp() ? 16 : 0) | (overlay::fdOnlineBlocked ? 32 : 0) | (h.allowOpp ? 64 : 0));   // 64: I allow my opponent to use frame data even if mine is off
+    const bool mm = h.master && h.when != 1;   // 'Offline only': for an online opponent my frame data counts as off (it is not used online), so their check stays fair
+    return static_cast<uint8_t>((mm ? 1 : 0) | ((mm && h.enabled) ? 2 : 0) | ((mm && h.throwTimeline) ? 4 : 0) | ((mm && h.centre) ? 8 : 0) | (FdNeedOpp() ? 16 : 0) | (overlay::fdOnlineBlocked ? 32 : 0) | (h.allowOpp ? 64 : 0));   // 64: I allow my opponent to use frame data even if mine is off
 }
 // the text of the prompt for one situation (used by the real prompt and by the previews)
-static void FdBuildLines(int kind, bool master, bool onlyOpp, bool blocked, bool allow, std::vector<EngNetLine>& out) {
+static void FdBuildLines(int kind, bool master, bool onlyOpp, bool blocked, bool allow, std::vector<EngNetLine>& out, bool offlineOnly = false) {
     out.clear();
     const auto push = [&](const std::string& t, int k = 0) { out.push_back({t, k}); };
     if (!master && allow) { push("Your frame data is OFF, but you allow your opponent to use theirs.", 0); push("Nothing is shown for you in this match.", 2); }
@@ -47,7 +49,8 @@ static void FdBuildLines(int kind, bool master, bool onlyOpp, bool blocked, bool
     default: push("Checking what the opponent runs...", 2); break;
     }
     if (master) {
-        if (blocked) push(globals::fdMutual ? "Frame data is OFF for this match (in this version it is only used when the opponent uses it too)." : "Frame data is OFF for this match (you chose: only if the opponent uses it too).", 1);
+        if (offlineOnly) push("Frame data is OFF online: you chose 'Offline only' (TRAINING chapter).", 1);
+        else if (blocked) push(globals::fdMutual ? "Frame data is OFF for this match (in this version it is only used when the opponent uses it too)." : "Frame data is OFF for this match (you chose: only if the opponent uses it too).", 1);
         else if (kind == 3 || kind == 1 || kind == 6) push("Frame data is ON for this match.", 1);
         else if (kind != 4) push("Frame data is ON for you (you chose to use it even if the opponent does not).", 3);
     }
@@ -90,18 +93,21 @@ static void FdNetStep(uint64_t now) {
         const bool blocked = online && FdNeedOpp() && !usesFd;   // not tied to the master switch: switching it on in the middle of a match cannot get round the check
         if (blocked != fdLatched) { fdLatched = blocked; if (overlay::fdLogSink) overlay::fdLogSink(std::string("opponent check: ") + FdKindText(kind) + " -> frame data " + (blocked ? "OFF" : "ON") + " for this match"); }
     }
-    overlay::fdOnlineBlocked = online && fdLatched;
-    if (!online) overlay::fdOnlineBlocked = false;
-    VoiceChat::fdEarlyBits = 32 | (h.master ? 64 : 0) | ((!h.master && h.allowOpp) ? 128 : 0);   // for the "Opponent found" check before the match is accepted
+    overlay::fdOnlineBlocked = (online && fdLatched) || FdWhenOff(online);   // the opponent check (online) or my own 'where' choice (TRAINING chapter)
+    const bool mmEarly = h.master && h.when != 1;
+    VoiceChat::fdEarlyBits = 32 | (mmEarly ? 64 : 0) | ((!mmEarly && h.allowOpp) ? 128 : 0);   // for the "Opponent found" check before the match is accepted
     // publish my state (a few bytes; slow in a fight)
     { VoiceChat::FdNetMine me; me.on = true; me.slow = inFight; me.flags = FdMyFlags(); std::lock_guard lock(VoiceChat::fdNetMutex); VoiceChat::fdNetMine = me; fdPublished = true; }
     // the prompt (online, before the fight)
-    if (online && Ex.fdn.prompts && ((!fdStarted && !inFight) || fightEdge) && fdKind != 4) {
-        const int sig = fdKind * 8 + (h.master ? 1 : 0) + (fdLatched ? 2 : 0) + (h.allowOpp ? 4 : 0);
+    const bool oppHasMod = fdKind == 3 || fdKind == 1 || fdKind == 5 || fdKind == 6;   // a frame data mod (this one or the original), on or off
+    const int pw = Ex.fdn.promptWhen;
+    const bool promptOk = pw == 3 || (pw == 0 && oppHasMod) || (pw == 1 && h.master) || (pw == 2 && h.master && oppHasMod);
+    if (online && Ex.fdn.prompts && promptOk && ((!fdStarted && !inFight) || fightEdge) && fdKind != 4) {
+        const int sig = fdKind * 16 + (h.master ? 1 : 0) + (fdLatched ? 2 : 0) + (h.allowOpp ? 4 : 0) + (h.when == 1 ? 8 : 0);
         if (sig != fdPromptSig) {
             fdPromptSig = sig; fdPromptUntil = now + static_cast<uint64_t>(Ex.fdn.hold) * 1000;
-            FdBuildLines(fdKind, h.master, FdNeedOpp(), fdLatched, h.allowOpp, fdLines);
-            fdTitle = fdLatched ? "FRAME DATA: OFF FOR THIS MATCH" : (!h.master && h.allowOpp) ? "FRAME DATA: ALLOWED FOR THE OPPONENT" : (fdKind == 6) ? "FRAME DATA: THE OPPONENT ALLOWS YOURS" : "FRAME DATA";
+            FdBuildLines(fdKind, h.master, FdNeedOpp(), fdLatched, h.allowOpp, fdLines, h.when == 1);
+            fdTitle = (h.master && h.when == 1) ? "FRAME DATA: OFFLINE ONLY" : fdLatched ? "FRAME DATA: OFF FOR THIS MATCH" : (!h.master && h.allowOpp) ? "FRAME DATA: ALLOWED FOR THE OPPONENT" : (fdKind == 6) ? "FRAME DATA: THE OPPONENT ALLOWS YOURS" : "FRAME DATA";
             if (overlay::fdLogSink) overlay::fdLogSink(std::string("prompt shown: ") + FdKindText(fdKind) + (h.master ? ", my frame data on" : ", my frame data off") + (h.allowOpp ? ", I allow the opponent to use theirs" : ""));
         }
     }
@@ -166,13 +172,67 @@ static void FdNetDraw(const ImGuiIO& io) {
 static std::string FdNetStateText() {   // for the Diagnostics page
     if (!FdAvailable()) return "frame data opponent check: not in this package";
     const auto& h = menu::frameAdvantageHints;
-    std::string t = std::string("frame data: master ") + (h.master ? "on" : "off") + ", only with opponent " + (globals::fdMutual ? "fixed on (Mutual package)" : h.onlyWithOpp ? "on" : "off") + ", allow opponent when mine is off " + (h.allowOpp ? "on" : "off") + ", centre numbers " + (h.centre ? "on" : "off") + ", look " + std::to_string(h.look);
+    std::string t = std::string("frame data: master ") + (h.master ? "on" : "off") + ", only with opponent " + (globals::fdMutual ? "fixed on (Mutual package)" : h.onlyWithOpp ? "on" : "off") + ", allow opponent when mine is off " + (h.allowOpp ? "on" : "off") + ", where: " + (h.when == 1 ? "offline only" : h.when == 2 ? "online only" : "online and offline") + ", centre numbers " + (h.centre ? "on" : "off") + ", look " + std::to_string(h.look);
     t += ", keys (master / middle numbers / detail list / allow opponent): " + (Ex.fdn.keyMaster ? HotkeyName(Ex.fdn.keyMaster) : std::string("-")) + " / " + (Ex.fdn.keyCentre ? HotkeyName(Ex.fdn.keyCentre) : std::string("-")) + " / " + (Ex.fdn.keyDetail ? HotkeyName(Ex.fdn.keyDetail) : std::string("-")) + " / " + (Ex.fdn.keyAllow ? HotkeyName(Ex.fdn.keyAllow) : std::string("-"));
+    t += std::string(", ring shape (P1 / P2) ") + std::to_string(h.ringShape) + " / " + std::to_string(h.ringShape2) + ", samples in front (numbers / throw cards / boxes): " + (h.frontFly ? "on" : "off") + " / " + (h.frontThrow ? "on" : "off") + " / " + (h.frontBox ? "on" : "off");
     t += std::string(", opponent: ") + FdKindText(fdKind) + ", switched off for this match: " + (overlay::fdOnlineBlocked ? "yes" : "no");
     return t;
 }
 
+// "Where is frame data used": online and offline (default), offline only, online only. Drawn next to both master switches (the same setting). It can only narrow the opponent rule, never widen it.
+static void FdDrawWhenRow(const char* id) {
+    if (!FdAvailable() || globals::hideOnlineCombatHints) return;
+    auto& h = menu::frameAdvantageHints;
+    static const char* const names[] = {"Online and offline (default)", "Offline only", "Online only"};
+    ImGui::PushID(id);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 17.0f);
+    if (ImGui::Combo("Use frame data in##fdwhen", &h.when, names, 3)) { SaveAllSettings(); if (overlay::fdLogSink) overlay::fdLogSink(std::string("where frame data is used: ") + names[h.when]); }
+    Tip("Where frame data is used at all (the flying numbers, the throw timeline and the middle numbers).\nOnline and offline: everywhere (default).\nOffline only: practice, warm-ups and offline fights; in online matches nothing is shown, and an opponent is told your frame data is off.\nOnline only: only in online matches; offline nothing is shown.\nThe opponent rule below still applies on top of this: this choice can only switch frame data off in more places, never on. The same setting appears next to both master switches. It is applied within a second, but the opponent is only told on the next loading screen or rematch.");
+    ImGui::SameLine(); ImGui::BeginDisabled(h.when == 0); if (ImGui::SmallButton("R")) { h.when = 0; SaveAllSettings(); } ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("Back to the default (online and offline)");
+    if (h.when == 1) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Frame data is off in online matches.");
+    else if (h.when == 2) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Frame data is off offline (practice and warm-ups).");
+    ImGui::PopID();
+}
+
 // The opponent rule, at the top of the TRAINING chapter (not in the Mutual package: there it is fixed and only explained).
+// ---- the confirmation window for switching "only use frame data online when my opponent uses it too" OFF. The tickbox stays ON until the person confirms.
+// Nothing here runs unless the person just unticked it. Hotkeys and loaded setups are not asked (the person already agreed here once).
+static const char* const kFdOppList[] = {
+    "With this off, you see frame data in online matches even when your opponent does not have this mod or frame data on their screen.",
+    "That gives you information they do not have, so it can feel unfair to them.",
+    "It is meant for specific uses, for example when the other players also have a frame data mod like this one (or similar) and are fine with it.",
+    "It is not meant for competitive online play against people who have not agreed.",
+    "Tournaments, events and communities may have their own rules about extra tools. Please check them before you play there.",
+    "The game and its platform have their own rules and terms. It is up to you to know them and follow them.",
+    "Offline modes and practice are not affected by this tick.",
+    "It is your choice and your responsibility. The mod is provided as it is, without any promise, and you use it at your own risk.",
+    "Turning it back on is instant and asks nothing.",
+};
+static bool fdOppAsk = false, fdOppOpened = false; static int fdOppSeen = 0, fdOppAt = 0;
+static void FdOppAskTick() {   // called every frame from the overlay (cheap: returns at once while nothing is asked)
+    if (!fdOppAsk) return;
+    const int fr = ImGui::GetFrameCount(); static const char* const kName = "Before you turn this off##fdoppask";
+    if (!fdOppOpened) { ImGui::OpenPopup(kName); fdOppOpened = true; fdOppAt = fr; }
+    if (fr - fdOppSeen > 2 && fr > fdOppAt + 2) { ImGui::ClosePopupToLevel(0, true); fdOppAsk = fdOppOpened = false; return; }   // the tickbox is no longer on the screen (another tab, section or chapter)
+    const float fs = ImGui::GetFontSize(); const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.45f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2((std::min)(fs * 30.0f, io.DisplaySize.x * 0.9f), 0.0f), ImVec2((std::min)(fs * 40.0f, io.DisplaySize.x * 0.92f), io.DisplaySize.y * 0.9f));
+    if (!ImGui::BeginPopupModal(kName, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) { if (fr > fdOppAt) fdOppAsk = fdOppOpened = false; return; }   // Esc or a click elsewhere: the tickbox stays ON
+    ImGui::PushTextWrapPos((std::min)(fs * 36.0f, io.DisplaySize.x * 0.85f));
+    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Please read this before you turn it off:");
+    ImGui::Spacing();
+    for (const char* ln : kFdOppList) { ImGui::Bullet(); ImGui::SameLine(); ImGui::TextUnformatted(ln); }
+    ImGui::PopTextWrapPos();
+    ImGui::Separator();
+    if (ImGui::Button("I understand, turn it off")) { menu::frameAdvantageHints.onlyWithOpp = false; SaveAllSettings(); fdOppAsk = fdOppOpened = false; ImGui::CloseCurrentPopup(); }
+    Tip("Only now the tickbox is switched off. The yellow warning line then stays under it.");
+    ImGui::SameLine(); if (ImGui::Button("Keep it on")) { fdOppAsk = fdOppOpened = false; ImGui::CloseCurrentPopup(); }
+    Tip("Nothing changes. The tickbox stays ON.");
+    ImGui::SameLine(); if (ImGui::Button("Close")) { fdOppAsk = fdOppOpened = false; ImGui::CloseCurrentPopup(); }
+    Tip("The same as Keep it on. Esc, a click outside this window, or going to another tab or chapter also keeps it ON.");
+    ImGui::EndPopup();
+}
 static void FdDrawOnlyOppRow() {
     if (!FdAvailable()) return;
     auto& h = menu::frameAdvantageHints;
@@ -183,10 +243,19 @@ static void FdDrawOnlyOppRow() {
         Tip("Fixed in this version: nothing in the menu, the settings file or the console changes it. It is checked on the loading screen and at a rematch, never in the middle of a match. An opponent with the original mod counts as using it. An opponent with no mod, or with frame data off, switches yours off for that match. Offline is never affected.");
         return;
     }
-    if (ImGui::Checkbox("Only use frame data online when my opponent uses it too", &h.onlyWithOpp)) SaveAllSettings();
+    fdOppSeen = ImGui::GetFrameCount();
+    { bool v = h.onlyWithOpp; if (ImGui::Checkbox("Only use frame data online when my opponent uses it too", &v)) { if (v) { h.onlyWithOpp = true; SaveAllSettings(); } else if (!fdOppAsk) { fdOppAsk = true; fdOppOpened = false; fdOppSeen = ImGui::GetFrameCount(); } } }   // switching it OFF asks first (the tickbox stays ON until confirmed)
     Tip("ON by default. In an online match, frame data (the flying numbers, the throw timeline and the middle numbers) is only shown when the opponent also has frame data active, so both players have the same information.\n"
         "It is checked on the loading screen and again at a rematch, never in the middle of a match: if the opponent switches theirs off during a match, nothing changes until the next loading screen.\n"
-        "An opponent with the original mod counts as using it (its settings cannot be read). An opponent with no mod, or with frame data off, switches yours off for that match. Offline is never affected.");
+        "An opponent with the original mod counts as using it (its settings cannot be read). An opponent with no mod, or with frame data off, switches yours off for that match. Offline is never affected.\n\n"
+        "Unticking it asks you to confirm first. Read this before you do:\n"
+        "- With this off, you see frame data in online matches even when your opponent does not have this mod or frame data on their screen.\n"
+        "- That gives you information they do not have, so it can feel unfair to them.\n"
+        "- It is meant for specific uses, for example when the other players also have a frame data mod like this one (or similar) and are fine with it.\n"
+        "- It is not meant for competitive online play against people who have not agreed.\n"
+        "- Offline modes and practice are not affected by this tick.\n"
+        "- It is your choice and your responsibility. The mod is provided as it is, without any promise, and you use it at your own risk.\n"
+        "- Turning it back on is instant and asks nothing.");
     if (!h.onlyWithOpp) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 42.0f);
         ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Careful: with this off you see frame data that the other player may not have. In online matches that can feel unfair to them.");
@@ -216,7 +285,7 @@ static void FdDrawKeysSection() {
     ImGui::PopTextWrapPos();
     HotkeyRow("Key: frame data on / off", 350, &e.keyMaster, "Unassigned by default. The same switch as 'Frame data ON (master switch)' above. Works at any time, also in a match, and shows a short note on the screen.");
     HotkeyRow("Key: allow my opponent training help on / off", 353, &e.keyAllow, "Unassigned by default. The same switch as 'Allow my opponent to use frame data and training help, even when mine is off'. It counts at the next loading screen or rematch, not in the match you are in.");
-    if (GfxResetButton("Reset these two keys##fdkeys", "Removes the two hotkeys above. Nothing else is changed.")) { e.keyMaster = e.keyAllow = 0; if (bindingExtra == 350 || bindingExtra == 353) bindingExtra = 0; SaveAllSettings(); }
+    if (GfxResetButton("Reset these keys##fdkeys", "Removes the hotkeys above. Nothing else is changed.")) { e.keyMaster = e.keyAllow = 0; if (bindingExtra == 350 || bindingExtra == 353) bindingExtra = 0; SaveAllSettings(); }
 }
 // In the CENTRE NUMBERS section: the master switch again (the very same switch as at the top of the chapter), so everything about the middle numbers is in one place.
 static void FdDrawCentreMaster() {
@@ -224,6 +293,7 @@ static void FdDrawCentreMaster() {
     if (ImGui::Checkbox("Frame data ON (master switch)##centremaster", &h.master)) SaveAllSettings();
     Tip("The same switch as 'Frame data ON (master switch)' at the top of this chapter: turns ALL frame data on or off (the flying numbers, the throw-break timeline and the big numbers in the middle). Everything below is greyed out while it is off.");
     ImGui::SameLine(); ImGui::TextDisabled("(same switch as at the top)");
+    FdDrawWhenRow("centrewhen");
 }
 // The two hotkeys of the middle numbers. Drawn with the greying switched off by the caller: a key can always be assigned.
 static void FdDrawCentreKeys() {
@@ -249,7 +319,25 @@ static void FdDrawOnlineSection() {
     ImGui::SameLine(); ImGui::Checkbox("Keep the preview on##fdearlykeep", &fdEarlyKeep);
     Tip("The preview does not stop after 10 seconds. It goes away when you untick this or when a real match starts (the real box takes its place).");
     if (ImGui::Checkbox("Show a prompt on the loading screen", &e.prompts)) SaveAllSettings();
-    Tip("ON by default. A small box at the top right of the loading screen that says what the opponent uses and whether frame data is on for this match. It moves out of the way of other prompts and goes away by itself.");
+    Tip("ON by default. A small box at the top right of the loading screen that says what the opponent uses and whether frame data is on for this match. It moves out of the way of other prompts and goes away by itself. The list on the right says when it shows.");
+    ImGui::SameLine();
+    {
+        static const char* const whenNames[] = {"Only if my opponent has a frame data mod (default)", "Only if my frame data is ON", "Only if mine is ON and my opponent has a frame data mod", "Always"};
+        ImGui::BeginDisabled(!e.prompts);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 26.0f);
+        if (ImGui::BeginCombo("##fdpromptwhen", whenNames[std::clamp(e.promptWhen, 0, 3)])) {
+            for (int i = 0; i < 4; ++i) if (ImGui::Selectable(whenNames[i], i == e.promptWhen)) { e.promptWhen = i; SaveAllSettings(); }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("%s",
+            "When the loading-screen prompt appears.\n"
+            "Only if my opponent has a frame data mod (default): when the opponent runs this Pro build with frame data on or off, allowed or not, or the original frame data mod. Not against players with no mod or a Pro build without frame data.\n"
+            "Only if my frame data is ON: whenever my own frame data master switch is on.\n"
+            "Only if mine is ON and my opponent has a frame data mod: both of the above.\n"
+            "Always: in every online match.\n"
+            "The prompt itself says what the opponent uses and whether frame data is on for this match.");
+    }
     ImGui::SetNextItemWidth(260.0f); if (ImGui::SliderInt("It stays for", &e.hold, 5, 40, "%d s")) SaveAllSettings();
     Tip("Counted from the moment the opponent is found (12 seconds by default). It always goes away 3 seconds after the fight begins.");
     static const char* const slideNames[] = {"Stay where it is", "Move to the nearest free place (default)", "Slide to the right first", "Slide to the left first", "Slide down first", "Slide up first"};

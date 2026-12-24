@@ -1,0 +1,19 @@
+﻿CREDITS
+=======
+
+T8-FrameOfDestruction by nullentrypoint (MIT)
+    https://github.com/nullentrypoint/T8-FrameOfDestruction
+Ultimate ASI Loader by ThirteenAG (MIT)
+    https://github.com/ThirteenAG/Ultimate-ASI-Loader
+TKMovesets2 by Kiloutre
+    https://github.com/Kiloutre/TKMovesets2
+Polaris TKData Mod Editor by UMIN, Ali, dawc17
+tekken-overlay-rebuild by parsaes80 (GPLv3), a rebuild of TekkenOverlay by KulaGGin
+Dear ImGui by Omar Cornut and contributors (MIT)
+Microsoft Edge WebView2
+TekkenBot
+    https://github.com/dcep93/TekkenBot
+Universal-Dear-ImGui-Hook
+    https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook
+
+To support this project: https://paypal.me/ali1278

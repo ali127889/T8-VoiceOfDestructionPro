@@ -24,8 +24,8 @@ static bool GuideSettingOk(const std::string& key, const std::string& val) {   /
 static std::string GuideSettingsText(const char* onlyContaining) {   // a copy of the saved settings, private items left out; onlyContaining filters the keys (nullptr = all)
     std::string out; int n = 0;
     if (!kv::userSettings) return "(no saved settings found yet)\n";
-    for (const char* sec : { "VoiceChat", "FrameAdvantageHints", "HitRings" }) {
-        if (std::string(sec) != "VoiceChat" && globals::voiceOnly) continue;
+    for (const char* sec : { "VoiceChat", "FrameAdvantageHints", "HitRings", "HitEffects" }) {
+        if (std::string(sec) != "VoiceChat" && std::string(sec) != "HitEffects" && globals::voiceOnly) continue;
         std::vector<std::string> keys = kv::userSettings->GetKeysInSection(sec); std::sort(keys.begin(), keys.end());
         std::string block;
         for (const std::string& key : keys) {
@@ -51,8 +51,8 @@ static std::string GuideAnon(const std::filesystem::path& p) {   // a folder as 
 }
 
 static std::string GuideMessage(const char* const* lines, int count, const char* onlyContaining) {   // a Claude start message with the build, package, folders and settings filled in
-    const char* package = globals::voiceOnly ? "voice package (no frame data)" : globals::hideOnlineCombatHints ? "offline_frames_only (frame data and the lab only offline)" : globals::fdMutual ? "restricted_online_use (online frame data only with an opponent who has it; lab offline only)" : "full_unrestricted";
-    const std::string product = globals::voiceOnly ? "T8-VoiceOfDestruction Pro" : "T8-FrameOfDestruction";
+    const char* package = globals::voiceOnly ? "voice package (no frame data)" : globals::hideOnlineCombatHints ? "offline_frames_only (frame data and the lab only offline)" : globals::fdMutual ? "restricted_online_use (online frame data only with an opponent who has it; lab offline only)" : "full";
+    const std::string product = globals::voiceOnly ? "T8-VoiceOfDestruction Pro" : "T8-FrameOfDestruction Pro";
     char date[48]{}; { std::time_t t = std::time(nullptr); std::tm tm{}; localtime_s(&tm, &t); strftime(date, sizeof date, "%Y-%m-%d %H:%M", &tm); }
     const std::string build = std::string(kBuildTag) + " (mod version " + globals::appVersion + ")";
     const std::string sdir = GuideAnon(SettingsDir()), zdir = GuideAnon(SettingsDir() / "diagnostics");

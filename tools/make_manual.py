@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Makes the manual PDFs (three in docs/, the private one in docs-private/) from docs/manual/manual.md (one source). Run after any change to the manual:  python tools/make_manual.py
+# Makes the manual PDFs (three in docs/) from docs/manual/manual.md (one source). Run after any change to the manual:  python tools/make_manual.py
 # Needs: python "markdown" package and wkhtmltopdf (or Chrome). The PDFs are committed to docs/ and packaged by build-release.ps1.
 import pathlib, re, subprocess, sys, html, markdown
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -43,6 +43,5 @@ def build(name, product, keep, drop, pkgs=(), outdir='docs'):
     print(pdf.name, pdf.stat().st_size // 1024, 'KB')
 # one manual per package (the packaging script copies the right one into each zip under the standard name)
 build('T8-VoiceOfDestructionPro-Manual', 'T8-VoiceOfDestruction Pro', 'VOICE', 'FRAME')
-build('T8-FrameOfDestruction-Manual-full_unrestricted', 'T8-FrameOfDestruction', 'FRAME', 'VOICE', ('PKG_FULL', 'PKG_ALLOW'), 'docs-private')   # the unrestricted package is private only: its manual goes to docs-private (not in git, not in the public source zip)
-build('T8-FrameOfDestruction-Manual-offline_frames_only', 'T8-FrameOfDestruction', 'FRAME', 'VOICE', ())
+build('T8-FrameOfDestruction-Manual-full', 'T8-FrameOfDestruction', 'FRAME', 'VOICE', ('PKG_FULL', 'PKG_ALLOW'))
 build('T8-FrameOfDestruction-Manual-restricted_online_use', 'T8-FrameOfDestruction', 'FRAME', 'VOICE', ('PKG_RESTRICTED', 'PKG_ALLOW'))

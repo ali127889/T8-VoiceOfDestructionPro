@@ -382,23 +382,37 @@ static void TtCycle() {
     ttPrevView = (ttPrevView + 1) % (static_cast<int>(ttPrev.size()) + 1); ttPrevUntil = GetTickCount64() + 9000;
 }
 
+static void TtShowPrev(int k) {   // k 1..5 = that one of the last scores, 0 = back to the live score
+    if (!Ex.tt.master) { Notify("TOURNAMENT TOOLS ARE OFF", "Turn them on to look at the last scores.", 2.5); return; }
+    if (k > 0 && k > static_cast<int>(ttPrev.size())) { Notify("NO SCORE THERE YET", "Only finished series or sets are kept.", 2.5); return; }
+    ttPrevView = k; ttPrevUntil = GetTickCount64() + 9000;
+}
+
 // ---------------------------------------------------------------- the boxes on the game screen
+// Is MY name to be shown on the other side than the scoreboard's own order? The scoreboard keeps "me" on the side chosen with 'I am' (Set tab); the side choice (Auto / left / right) only mirrors what is DRAWN.
+static bool TtMirrorNow(bool live) {
+    const int real = VoiceChat::localScreenSide.load();
+    const int side = SideFor(kSideScore, real >= 0 ? real : (live ? -1 : globals::previewSide));
+    return side >= 0 && side != (Ex.tt.meSide ? 1 : 0);
+}
 static std::vector<OvLine> TtBoardLines(const TtIdent* ids, int s1, int s2, bool live = false) {   // the names / pictures / score part of the scoreboard (also used for the last-5 view)
     const TtCfg& t = Ex.tt; static const TtIdent none[2] = {}; const TtIdent* use = ids ? ids : none; std::vector<OvLine> L;
     std::string a, b; std::shared_ptr<const VoiceChat::Avatar> pa, pb;
     TtHide h0, h1;
     if (ids) { TtShowSide(0, use, a, pa, live ? &h0 : nullptr); TtShowSide(1, use, b, pb, live ? &h1 : nullptr); } else { a = TtName(0); b = TtName(1); pa = pb = TtQAvatar(); if (Ex.streamer) { b = "Player"; } }
     std::string n1 = t.sbNames ? TtShort(a) : "P1", n2 = t.sbNames ? TtShort(b) : "P2"; if (!t.picShow) pa = pb = nullptr;
-    const std::string sc1 = h0.score ? "-" : std::to_string(s1), sc2 = h1.score ? "-" : std::to_string(s2);
+    const bool showSc = t.sbScores || t.sbStyle == 2;   // "Show the score numbers" (off: only the names; the scores-only style always shows them)
+    std::string sc1 = !showSc ? "" : h0.score ? "-" : std::to_string(s1), sc2 = !showSc ? "" : h1.score ? "-" : std::to_string(s2);
+    if (t.sbStyle != 1 && TtMirrorNow(live)) { std::swap(n1, n2); std::swap(sc1, sc2); std::swap(pa, pb); }   // me on the other side of the screen than the scoreboard has me: names, scores and pictures swap places on the screen only (nothing saved changes)
     if (t.sbStyle == 0 && t.sbSpacing > 0) { OvLine l{n1, -1, 1.25f * t.sbNameSz / 100.0f}; l.scoreScale = static_cast<float>(t.sbScoreSz) / (std::max)(1, t.sbNameSz); l.split = true; l.textR = n2; l.sL = sc1; l.sR = sc2; l.picL = pa; l.picR = pb; L.push_back(l); }   // spaced apart: a clear middle for the game's round counter and lights
-    else if (t.sbStyle == 0) { OvLine l{n1 + "   " + sc1 + " - " + sc2 + "   " + n2, -1, 1.25f * t.sbNameSz / 100.0f}; l.picL = pa; l.picR = pb; L.push_back(l); }
-    else if (t.sbStyle == 1) { OvLine l1{n1 + "   " + sc1, -1, 1.1f * t.sbNameSz / 100.0f}, l2{n2 + "   " + sc2, -1, 1.1f * t.sbNameSz / 100.0f}; l1.picL = pa; l2.picL = pb; L.push_back(l1); L.push_back(l2); }
+    else if (t.sbStyle == 0) { OvLine l{showSc ? n1 + "   " + sc1 + " - " + sc2 + "   " + n2 : n1 + "   -   " + n2, -1, 1.25f * t.sbNameSz / 100.0f}; l.picL = pa; l.picR = pb; L.push_back(l); }
+    else if (t.sbStyle == 1) { OvLine l1{showSc ? n1 + "   " + sc1 : n1, -1, 1.1f * t.sbNameSz / 100.0f}, l2{showSc ? n2 + "   " + sc2 : n2, -1, 1.1f * t.sbNameSz / 100.0f}; l1.picL = pa; l2.picL = pb; L.push_back(l1); L.push_back(l2); }
     else { OvLine l{sc1 + " - " + sc2, -1, 1.5f * t.sbScoreSz / 100.0f}; l.picL = pa; l.picR = pb; L.push_back(l); }
     return L;
 }
 static void TtDrawBoard(std::vector<OvLine> L, bool pv) {   // a spaced-apart scoreboard is drawn as ONE block (one background, one border); the plain layouts as before
     if (L.empty()) return;
-    if (!L[0].split) { OvDraw(Ex.tt.sb, L, pv); return; }   // (the plain styles keep the normal Aa list)
+    if (!L[0].split) { OvDraw(Ex.tt.sb, L, pv); SideHoverIcon(kSideScore, "score", ovLastMn, ovLastMx); return; }   // (the plain styles keep the normal Aa list)
     std::vector<OvLine> rows; for (const auto& l : L) if (l.split) rows.push_back(l);
     static const char* const infoNames[] = {"Info: round + format left, game right", "Info: round left, format + game right", "Info: all on the left", "Info: all on the right"};
     static const OvExtra ex[] = {
@@ -410,6 +424,7 @@ static void TtDrawBoard(std::vector<OvLine> L, bool pv) {   // a spaced-apart sc
         {"", "", &Ex.tt.sbInfoMode, 0, 3, 1, infoNames, "Click: where the info goes (round, format, game number)."}};
     ovSplit.scoreNear = Ex.tt.sbScoreNear; ovExtraFor = &Ex.tt.sb; ovExtraP = ex; ovExtraN = static_cast<int>(sizeof ex / sizeof ex[0]);
     OvDrawSplitBlock(Ex.tt.sb, rows, pv, Ex.tt.sbSpacing);
+    SideHoverIcon(kSideScore, "score", ovLastMn, ovLastMx);   // the menu is open + mouse near: a small side icon above the scoreboard
     ovExtraFor = nullptr; ovExtraN = 0;
 }
 static std::vector<OvLine> TtPrevLines(int k) {   // the k-th previous score (0 = newest) laid out like the live scoreboard
@@ -442,7 +457,8 @@ static std::vector<OvLine> TtScoreLines(bool sample) {
     } else { std::string info; cat(info, type); cat(info, rnd); cat(info, fmt); cat(info, gm); if (!info.empty()) L.push_back({info, 0x9FB4C8, 0.7f * t.sbInfoSz / 100.0f}); }
     if (t.sbRounds && !sample && Ex.mh.autoRes == 1 && (mhOpen || mhOffAct) && rsAu.seen) {   // the rounds of the fight that is running now (counted automatically), on the scoreboard's sides
         const int mine = rsAu.wins[0], theirs = rsAu.wins[1];   // already "me first" (see MhApplyAuto)
-        const int r1 = mhOpen ? (t.meSide == 0 ? mine : theirs) : rsAu.wins[0], r2 = mhOpen ? (t.meSide == 0 ? theirs : mine) : rsAu.wins[1];   // offline: game player 1 = scoreboard player 1
+        int r1 = mhOpen ? (t.meSide == 0 ? mine : theirs) : rsAu.wins[0], r2 = mhOpen ? (t.meSide == 0 ? theirs : mine) : rsAu.wins[1];   // offline: game player 1 = scoreboard player 1
+        if (mhOpen && t.sbStyle != 1 && TtMirrorNow(true)) std::swap(r1, r2);   // me on the other side of the screen than the scoreboard has me: the names are swapped on screen (TtBoardLines), so the rounds must be too
         if (spl) { OvLine l{"Rounds  " + std::to_string(r1), 0xFFD27F, 0.8f * t.sbInfoSz / 100.0f}; l.split = true; l.textR = "Rounds  " + std::to_string(r2); L.push_back(l); } else L.push_back({"Rounds  " + std::to_string(r1) + " - " + std::to_string(r2), 0xFFD27F, 0.8f * t.sbInfoSz / 100.0f});
     } else if (t.sbRounds && sample) { if (spl) { OvLine l{"Rounds  1", 0xFFD27F, 0.8f * t.sbInfoSz / 100.0f}; l.split = true; l.textR = "Rounds  0"; L.push_back(l); } else L.push_back({"Rounds  1 - 0", 0xFFD27F, 0.8f * t.sbInfoSz / 100.0f}); }
     return L;
@@ -512,12 +528,23 @@ static void TtFrame() {
     bool pvB[4]; for (int k = 0; k < 4; ++k) pvB[k] = now < ttPreviewUntil || now < ttPvBox[k];   // the preview of all four boxes, or of that one box
     const bool pv = pvB[0] || pvB[1] || pvB[2] || pvB[3], live = t.master && !ttHideAll;   // live: the real boxes (the master switch is on and the hide-all key is not pressed)
     if (!pv && !live) return;
+    // WHERE the live boxes (scoreboard, timer, notes) show: 0 only in a fight, warm-up, practice or match (default), 1 only in a real match, 2 off in the main menu until the next fight (also select screens stay off), 3 always, 4 everywhere except the main menu. Worked out only when a live box is on.
+    bool whereOk = true;
+    if (live && t.sbWhere != 3 && (t.sb.on || t.tm.on || t.nt.on)) {
+        const bool real = mhOpen || mhOffAct; const std::string world = t8e::StageWatch::WorldName();   // the level the game is in: "MainMenu_PL" main menu, "PolarisBattlePL" fight or warm-up, others loading / select screens
+        const bool known = !world.empty();
+        const bool fight = known ? world == "PolarisBattlePL" : (real || (vfx::engineOk.load() && vfx::FightNow()));
+        static bool menuLatch = false;   // set in the main menu, cleared when a fight or warm-up starts: the boxes stay off on the way (quick match, select screens, loading) until then
+        if (known && world == "MainMenu_PL") menuLatch = true; else if (fight || real) menuLatch = false;
+        const bool inMenuLevel = known && world == "MainMenu_PL";   // the game is in the main menu level: an old "fight" flag that was not cleared (leaving an offline fight to the main menu) must not keep the boxes on
+        whereOk = t.sbWhere == 1 ? (real && !inMenuLevel) : t.sbWhere == 0 ? ((fight || real) && !inMenuLevel) : t.sbWhere == 4 ? (known ? world != "MainMenu_PL" : (fight || MvsInLoungeNow())) : !menuLatch;
+    }
     const bool prevOn = ttPrevView > 0 && now < ttPrevUntil && ttPrevView <= static_cast<int>(ttPrev.size()); if (!prevOn) ttPrevView = 0;
     ovSplit.mode = t.sbBgMode; ovSplit.fade = t.sbFade; ovSplit.border = t.sbBorderMode; ovSplit.thick = t.sbBorderThick; ovSplit.scoreNear = t.sbScoreNear;
     if (prevOn && !pvB[0] && live) TtDrawBoard(TtPrevLines(ttPrevView - 1), false);   // the last-5 view replaces the live scoreboard for a few seconds (also when the scoreboard itself is switched off)
-    else if ((live && t.sb.on && !ttFreshHidden) || pvB[0]) { auto L = TtScoreLines(pvB[0]); if (!L.empty()) TtDrawBoard(L, pvB[0]); }
-    if ((live && t.tm.on) || pvB[1]) OvDraw(t.tm, TtTimerLines(now), pvB[1]);
-    if ((live && t.nt.on) || pvB[2]) { auto L = TtNotesLines(pvB[2]); if (!L.empty()) OvDraw(t.nt, L, pvB[2]); }
+    else if ((live && whereOk && t.sb.on && (!ttFreshHidden || t.sbWhere == 3)) || pvB[0]) { auto L = TtScoreLines(pvB[0]); if (!L.empty()) TtDrawBoard(L, pvB[0]); }   // "Always, also in the main menu" (sbWhere 3) shows it at once, also right after the game started
+    if ((live && whereOk && t.tm.on) || pvB[1]) OvDraw(t.tm, TtTimerLines(now), pvB[1]);
+    if ((live && whereOk && t.nt.on) || pvB[2]) { auto L = TtNotesLines(pvB[2]); if (!L.empty()) OvDraw(t.nt, L, pvB[2]); }
     if (pvB[3]) OvDraw(t.wn, TtWinnerLines(true), true);
     else if (live && t.wn.on && ttOver && now - ttOverAt < static_cast<uint64_t>(t.winSecs) * 1000) OvDraw(t.wn, TtWinnerLines(false), false);
     else if (live && t.wn.on && now < ttToastUntil) OvDraw(t.wn, ttToast, false);
@@ -672,7 +699,7 @@ static void DrawPeopleSections(const char* id) {
 
 // ---------------------------------------------------------------- the page
 static void TtResetSet() { TtCfg d; TtCfg& t = Ex.tt; t.firstTo = d.firstTo; t.autoNext = d.autoNext; t.meSide = d.meSide; t.linkResult = d.linkResult; t.linkSet = d.linkSet; t.askWinner = d.askWinner; t.serOn = d.serOn; t.serOff = d.serOff; t.endOn = d.endOn; t.endOff = d.endOff; t.startMode = d.startMode; t.master = d.master; SaveAllSettings(); }
-static void TtResetOverlays() { LbReset(); const TtCfg d; TtCfg& t = Ex.tt; t.sb = d.sb; t.tm = d.tm; t.nt = d.nt; t.wn = d.wn; t.sbStyle = d.sbStyle; t.sbSpacing = d.sbSpacing; t.sbBgMode = d.sbBgMode; t.sbFade = d.sbFade; t.sbBorderMode = d.sbBorderMode; t.sbBorderThick = d.sbBorderThick; t.sbNameSz = d.sbNameSz; t.sbScoreSz = d.sbScoreSz; t.sbInfoSz = d.sbInfoSz; t.sbNames = d.sbNames; t.sbMax = d.sbMax; t.sbRound = d.sbRound; t.sbFt = d.sbFt; t.sbGame = d.sbGame; t.sbInfoMode = d.sbInfoMode; t.sbScoreNear = d.sbScoreNear; t.winSecs = d.winSecs; t.ntLines = d.ntLines; SaveAllSettings(); }
+static void TtResetOverlays() { LbReset(); const TtCfg d; TtCfg& t = Ex.tt; t.sbWhere = d.sbWhere; t.sb = d.sb; t.tm = d.tm; t.nt = d.nt; t.wn = d.wn; t.sbStyle = d.sbStyle; t.sbSpacing = d.sbSpacing; t.sbBgMode = d.sbBgMode; t.sbFade = d.sbFade; t.sbBorderMode = d.sbBorderMode; t.sbBorderThick = d.sbBorderThick; t.sbNameSz = d.sbNameSz; t.sbScoreSz = d.sbScoreSz; t.sbInfoSz = d.sbInfoSz; t.sbNames = d.sbNames; t.sbMax = d.sbMax; t.sbRound = d.sbRound; t.sbFt = d.sbFt; t.sbScores = d.sbScores; t.sbGame = d.sbGame; t.sbInfoMode = d.sbInfoMode; t.sbScoreNear = d.sbScoreNear; t.winSecs = d.winSecs; t.ntLines = d.ntLines; SaveAllSettings(); }
 static void TtFolderPicked() {
     const int st = pickState.load(); if ((st != 2 && st != 3) || (pickKind != 26 && pickKind != 27)) return;
     std::wstring chosen; { std::lock_guard lock(pickMutex); chosen = pickResult; } const int kind = pickKind; pickState = 0; if (st != 2 || chosen.empty()) return;
@@ -691,7 +718,7 @@ static void TtPlayerPicker(const char* id, int side) {
 }
 static void TtMasterSwitch() {   // the tournament on / off switch and the hide / show control: shown on the Set tab AND the Overlays tab (the same settings, the same keys)
     TtCfg& t = Ex.tt;
-    if (ImGui::Checkbox("Tournament tools ON (everything in this chapter)", &t.master)) SaveAllSettings();
+    if (ImGui::Checkbox("Tournament tools ON (everything in this chapter)", &t.master)) SaveAllSettings(); LwTarget(205);
     Tip("Default OFF. The master switch: when off, no box is drawn and nothing is counted or logged by this chapter.");
     HotkeyRow("Key: tools on / off", 71, &t.kMaster, "Unassigned by default. The same switch as the tick above.");
     HotkeyRow("Key: hide / show boxes / overlays", 70, &t.kHide, "Unassigned by default. Hides every tournament box on the game screen at once; the tools keep working. The same as the button.");
@@ -899,10 +926,30 @@ static void DrawTtOverlaysTab() {
         ImGui::PushID("sbtop");
         if (ImGui::Checkbox("Show the SCOREBOARD during fights", &t.sb.on)) SaveAllSettings();
         Tip("Turns the scoreboard on in the real game. Needs 'Tournament tools ON'. It appears once a fight or match starts. Default ON. The same switch as the one in the SCOREBOARD section below.");
+        ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24.0f);
+        { static const char* wn[] = {"Only in a fight, warm-up, practice or match (default)", "Only in a real match (not warm-up or practice)", "Not after the main menu, until the next fight or warm-up", "Always, also in the main menu", "Everywhere except the main menu itself"};
+          if (ImGui::BeginCombo("##sbwhere", wn[std::clamp(t.sbWhere, 0, 4)])) { for (int i = 0; i < 5; ++i) if (ImGui::Selectable(wn[i], i == t.sbWhere)) { t.sbWhere = i; SaveAllSettings(); } ImGui::EndCombo(); }
+          Tip("Where the live boxes (scoreboard, timer, notes banner) show.\n- Only in a fight, warm-up, practice or match (default): they show only while a fight is on the screen, whether it is a warm-up, practice, or an online or offline match. They are gone in the main menu, character select, lobbies and loading screens.\n- Only in a real match (not warm-up or practice): gone in warm-up and practice too.\n- Not after the main menu, until the next fight or warm-up: gone from the main menu on, and stay gone in select screens and loading screens until a fight or warm-up starts; then they stay through lobbies and between matches until you are back in the main menu.\n- Always: also in the main menu, and right after the game starts (this choice also ignores the start setting that waits for the first game).\n- Everywhere except the main menu itself: also in select screens and loading screens.\nThis only decides WHERE they show. What the scoreboard does when a match or series ends is set below under 'When I finish with an opponent'. The preview buttons ignore it.");
+          ImGui::SameLine(); if (ImGui::SmallButton("R##sbwhr")) { t.sbWhere = 0; SaveAllSettings(); } Tip("Back to the default: only in a fight, warm-up, practice or match."); }
         ImGui::SameLine(); const bool pvOn = ttPvBox[0] > GetTickCount64();
         const std::string pl = pvOn ? std::string("Close preview") : std::string("Preview scoreboard ") + (t.prevKeep ? "(stays on)" : "(12 s)");
         if (ImGui::SmallButton(pl.c_str())) OvPreviewToggle(&ttPvBox[0], 12000);
         Tip("Shows only the scoreboard on the game screen with sample text, even when it is switched off. Press again to close it.");
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("SCOREBOARD SIDE: my name on"); ImGui::SameLine();
+        SideKindCombo(kSideScore, ImGui::GetFontSize() * 9.0f, 4);   // Auto / left / right: the same setting as the Sides drop-down in the header, the VOICE tab and the icon on the scoreboard
+        ImGui::SameLine(); if (ImGui::SmallButton("Preview##sbside")) OvPreviewToggle(&ttPvBox[0], 12000);
+        Tip("Shows the scoreboard with sample names for a few seconds, on the side you chose here (Auto: the side you stand on now). The same preview as 'Preview scoreboard'.\nChanging the side only changes where the names and scores are DRAWN. Your scores, sets and history are not changed.");
+        ImGui::PopID();
+    }
+    {   // LAST 5 SCORES: right at the top, with the key
+        ImGui::PushID("last5top"); ImGui::TextUnformatted("LAST 5 SCORES:"); ImGui::SameLine();
+        ImGui::BeginDisabled(!t.master);
+        if (ImGui::SmallButton("Next one")) TtCycle();
+        Tip("Shows the next one of your last 5 finished scores on the game's scoreboard (names, pictures, score), newest first. After the 5th it goes back to the live score; it also goes back by itself after 9 seconds. Needs 'Tournament tools ON'. Same as the key below.");
+        for (int k = 1; k <= 5; ++k) { ImGui::SameLine(); const bool have = k <= static_cast<int>(ttPrev.size()); ImGui::BeginDisabled(!have); if (ImGui::SmallButton((std::to_string(k) + "##l5").c_str())) TtShowPrev(k); ImGui::EndDisabled(); Tip(have ? "Shows this score straight away (1 = the newest) for 9 seconds." : "Nothing here yet: a finished series or set is kept on this list until the game closes."); }
+        ImGui::SameLine(); if (ImGui::SmallButton("Back to live##l5")) TtShowPrev(0); Tip("Closes the last-score view and shows the live score again.");
+        ImGui::EndDisabled();
+        HotkeyRow("Key: show the next of the last 5 scores", 84, &t.kCycle, "Unassigned by default. Each press shows the next one of your last 5 scores on the scoreboard; after the last one it goes back to the live score. Same as the 'Next one' button.");
         ImGui::PopID();
     }
     if (ImGui::CollapsingHeader("SCOREBOARD", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -912,7 +959,7 @@ static void DrawTtOverlaysTab() {
           Tip("All on one line: picture, name, round / format / game info and the score all sit in ONE row (default). Info on its own line: the info stays on a small line below. Automatic: one line when the box is wide enough. The same choice as 'Layout' further down and on the scoreboard's own 'Aa Text' list in the game."); }
 
         if (t.sbStyle == 0) {
-            if (OvRSlider("Gap in the middle (between the two sides)", &t.sbSpacing, 0, 3000, 220, "%d%%")) SaveAllSettings();
+            if (OvRSlider("Gap in the middle (between the two sides)", &t.sbSpacing, 0, 3000, 450, "%d%%")) SaveAllSettings();
             Tip("Default 100%. How far the left player (picture, name, score) and the right player are pushed apart, leaving a clear middle for the game's own round counter and round lights. 0% puts everything back on one compact line like before. Also on the scoreboard's own 'Aa Text' list in the game.");
             if (OvRSlider("Scores: distance from the names", &t.sbScoreNear, 0, 100, 70, "%d%%")) SaveAllSettings();
             Tip("Default 70%. 0% = each score sits at the middle edge of its side. 100% = each score sits right next to its name (and the info after the name). Move the scores towards the names to keep the middle clear of the game's round lights. Also on the scoreboard's own 'Aa Text' list.");
@@ -954,6 +1001,8 @@ static void DrawTtOverlaysTab() {
           for (int m = 0; m < 2; ++m) { ImGui::PushID(m); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 15); if (ImGui::Combo(m == 0 ? "Match type (online)" : "Match type (offline)", &t.mtype[m], mt, 11)) SaveAllSettings();
             Tip("A word at the start of the info line under the score, for example 'Ranked match  -  Series  -  Game 1'. The game does not tell the mod which kind of match it is, so you choose it by hand (online and offline separately). 'Automatic' only says Online or Offline."); 
             if (t.mtype[m] == 10) { ImGui::SameLine(); TtText("##mcust", t.mcustom[m], 40, ImGui::GetFontSize() * 14, "your text"); } ImGui::PopID(); } }
+        if (ImGui::Checkbox("Score numbers (the set score next to each name)", &t.sbScores)) SaveAllSettings();
+        Tip("Default ON. The two numbers of the set score next to the names, for example 1 and 0. Untick it to show only the names. The 'score only' style always shows them. The scores are still counted and saved in the match and tournament logs.");
         if (ImGui::Checkbox("Round name (for example Winners Final)", &t.sbRound)) SaveAllSettings();
         Tip("Shows the round name you typed on the Set tab, for example 'Winners Final'. Nothing is shown while that box is empty. This is NOT the word 'Series': that is the Format below.");
         if (ImGui::Checkbox("Format (Series, First to 3...)", &t.sbFt)) SaveAllSettings();
@@ -1185,14 +1234,14 @@ static void DrawTtHelpTab() {
     ImGui::Spacing(); OvNote("TO PLACE THE BOXES");
     OvBullet("Overlays tab > Preview, then drag with the left mouse button (menu open, mouse over the box). Or tick 'I can drag it with the mouse in the game' for a box that is already showing.");
     ImGui::Spacing(); OvNote("PRESETS, MASTER SAVE AND DIAGNOSTICS");
-    OvBullet("'Presets for Tournament & Tools page' saves the options (not the names or scores). MASTER SAVE > SAVE ALL keeps everything.");
+    OvBullet("'Presets for Tournament & Tools page' saves the options (not the names or scores). MASTER SAVE > SAVE EVERYTHING keeps everything.");
     OvBullet("t8tournament.log (if ticked) and t8_sets.tsv can be ticked into the zip on UPDATES & DIAGNOSTICS.");
 }
 static void DrawTournamentPage() {
     TtFolderPicked();
     DrawTabPresets(10);
     if (ImGui::BeginTabBar("TtTabs")) {
-        if (ImGui::BeginTabItem("Set")) { DrawTtSetTab(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Set", nullptr, LwTabFlag("Set"))) { DrawTtSetTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Overlays")) { DrawTtOverlaysTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Timer")) { DrawTtTimerTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Tools")) { DrawTtToolsTab(); ImGui::EndTabItem(); }

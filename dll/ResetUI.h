@@ -3,11 +3,15 @@
 // How it works: every saved setting is one "VoiceChat.x_something" line. A group removes its lines and the normal loader then falls back to each line's built-in default.
 // Never touched: the CONSOLE, match history, saved chats, logs, screenshots, movesets, browser logins, the blocked-players list and the update address.
 // No std headers are included here (this file is included inside namespace menu).
-static constexpr int kRsN = 15;
+static constexpr int kRsN = 18;
 static const char* const kRsLabel[kRsN] = {
     "Hotkeys (every key I assigned)", "Log files: which logs are on or off", "Folders I picked (logs, history, screenshots, game data...)", "Overlay look, sizes and window layout",
     "Voice chat, microphone and input displays", "Text chat: box, word filter, saving options", "Camera settings", "Graphics effects settings", "Moveset selector settings",
-    "Matches & history settings", "Tournament tools settings", "Network, Windows, Research Lab and other options", "Warnings and notices I already dismissed", "My saved presets and quick slots (also the Master save file)", "Training (frame data): look, numbers, hit rings, middle numbers"};
+    "Matches & history settings", "Tournament tools settings", "Network, Windows, Research Lab and other options", "Warnings and notices I already dismissed", "My saved presets and quick slots (also the Master save file)", "Training (frame data): look, numbers, hit rings, middle numbers",
+    "Stage looks (my looks, learned stage numbers)",
+    "Hit effects (the HIT EFFECTS chapter: switch, pictures, look)",
+    "HUD elements (the HUD ELEMENTS chapter: switch, choices, your presets, free names)"
+};
 static const char* const kRsTip[kRsN] = {
     "Every hotkey you set anywhere: voice mute, text chat, camera, graphics, moveset, matches, tournament, logs, Research Lab. They go back to how a new user has them: unassigned, except the menu key (F1) and the chat key.",
     "Every log switch goes back to out of the box: the log files are OFF; the header log icon, the black box and the start-up notice are ON. Log files that were already written are not deleted.",
@@ -23,12 +27,16 @@ static const char* const kRsTip[kRsN] = {
     "Network tab, Windows chapter, Research Lab options and every other option that is not in a group above.",
     "'Don't warn me again', 'already told' and skipped-update memories. Tick this to see first-time warnings and notices again.",
     "Voice and diagnostic quick slots and named preset-bar entries. The Master save file in the mod's own folder is renamed to voice_master_save_before_reset.ini (kept, not deleted). A file you picked yourself is left alone. OFF by default.",
-    "Everything on the TRAINING chapter: the frame data switch, the look of the flying numbers, hit rings, throw break timeline, the big numbers in the middle (and the detail list), the opponent options. Your hotkeys are not touched here (hotkeys are in their own group)."};
+    "Everything on the TRAINING chapter: the frame data switch, the look of the flying numbers, hit rings, throw break timeline, the big numbers in the middle (and the detail list), the opponent options. Your hotkeys are not touched here (hotkeys are in their own group).",
+    "Every look you made in the STAGE EDITOR chapter, the stage numbers the mod learned by playing, and the stage names you typed. The other STAGE EDITOR settings (switch, prompt, keys) are reset with the Graphics effects group. Tick this only if you really want to delete your looks.",
+    "Everything on the HIT EFFECTS chapter: the master switch (back to OFF), the pictures for each event, size, place, movement, timing and the log tickbox. Your hotkeys are not touched here.",
+    "Everything on the HUD ELEMENTS chapter: the switch, what is hidden for whom, your own presets and the names you typed. Nothing in the game is changed: the parts show again at once."
+};
 
 static bool RsTokLog(const std::string& t) { if (t == "log") return true; if (t.size() > 3 && t.compare(0, 3, "log") == 0) { for (size_t i = 3; i < t.size(); ++i) if (t[i] < '0' || t[i] > '9') return false; return true; } return false; }
 static int RsGroupOf(const std::string& full) {   // -1 = never touched
     const auto dot = full.find('.'); if (dot == std::string::npos) return -1;
-    { const std::string sec = full.substr(0, dot); if (sec == "FrameAdvantageHints" || sec == "HitRings") return 14; }   // the TRAINING chapter (its own group since v0.68_216)
+    { const std::string sec = full.substr(0, dot); if (sec == "FrameAdvantageHints" || sec == "HitRings") return 14; if (sec == "HitEffects") return 16; }   // the TRAINING chapter (its own group since v0.68_216)
     if (full.compare(0, dot, "VoiceChat") != 0) return -1;
     const std::string k = full.substr(dot + 1);
     const auto starts = [&](const char* p) { return k.rfind(p, 0) == 0; };
@@ -40,7 +48,10 @@ static int RsGroupOf(const std::string& full) {   // -1 = never touched
     if (lg || starts("x_lw_") || k == "x_bb_on" || k == "x_chatlog_on" || k == "x_chatlog_console" || k == "x_chatlog_diag" || k == "x_diag_slow" || k == "x_diag_input" || k == "x_mh_lab_record" || k == "debug_log") return 1;
     if (k == "x_off_warned" || k == "x_watch_warned" || k == "x_mvs_ack" || k == "x_update_skip") return 12;
     if (starts("voice_slot_") || starts("diag_slot_") || starts("x_mode_")) return 13;
+    if (starts("x_hud_")) return 17;   // HUD ELEMENTS chapter (own group; its keys and log switch are in the groups above)
     if (starts("x_cam")) return 6;
+    if (k == "x_stl_data" || k == "x_stl_map" || k == "x_stl_seen") return 15;   // my stage looks (own group)
+    if (starts("x_stl")) return 7;
     if (starts("x_gfx")) return 7;
     if (starts("x_mvs")) return 8;
     if (starts("x_mh_")) return 9;
@@ -119,13 +130,13 @@ static void RsUndoNow() {
 static void DrawResetSection() {
     if (!ImGui::CollapsingHeader("Reset settings to defaults (choose what)##rsdef")) return;
     Tip("Puts the ticked groups of settings back to how a brand-new user has them, right now (no restart). Your match history, saved chats, logs, screenshots and movesets are never touched. You can undo it.");
-    if (!rsInit) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13); rsInit = true; }
+    if (!rsInit) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13 && i != 15); rsInit = true; }
     const uint64_t now = GetTickCount64();
     if (now >= rsCountAt) { RsCount(); rsCountAt = now + 3000; }
     if (now >= rsUndoAt) { rsUndoAt = now + 2000; std::error_code ec; rsHaveUndo = !rsUndo.empty() || std::filesystem::exists(RsUndoPath(), ec); }
     ImGui::TextWrapped("Tick what to put back to its default. Then press the button. It happens straight away, so you can look at the overlay like a first-time user, and press 'Undo last reset' to go back to your own settings.");
     ImGui::TextDisabled("Never touched: match history, saved chats, logs, screenshots, movesets, browser logins, blocked players and the CONSOLE.");
-    if (ImGui::Button("Tick all except my saved presets##rsall")) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13); }
+    if (ImGui::Button("Tick all except my presets and stage looks##rsall")) { for (int i = 0; i < kRsN; ++i) rsPick[i] = (i != 13 && i != 15); }
     Tip("Ticks every group except 'My saved presets and quick slots'.");
     ImGui::SameLine(); if (ImGui::Button("Tick all##rsall2")) { for (bool& b : rsPick) b = true; }
     Tip("Ticks every group, including your saved presets and quick slots.");

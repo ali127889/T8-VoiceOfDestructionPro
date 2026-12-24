@@ -12,19 +12,23 @@
 #include "ProgWindows.h"
 #include "GfxFx.h"
 #include "ResultBus.h"
+#include "HitFxCore.h"
+#include "PicTexture.h"
 #include "Engine/EngineCore.h"
 #include <mutex>
 
 // The font of the overlay boxes (chosen in the menu: Tournament > Overlays > Text font; the font list of the game is built once, so a change applies after a game restart).
 // Families x styles: 0 normal, 1 bold, 2 italic, 3 bold italic, 4 thin / light, 5 extra bold. A missing style falls back to the nearest one that exists.
 // Which side of the SCREEN I stand on. The game memory says which fighter is mine; online, the match info of the loading screen says where that fighter is shown (they can differ: a player can be fighter 2 and still stand on the left).
-// sideDetect: 0 = automatic (default): the match info while an online match is open, the game memory otherwise; 1 = the match info only (old experimental choice); 2 = the game memory only.
+// sideDetect: 0 = automatic (default): the game memory, and the match info only while the game memory does not know; 1 = the match info only (old experimental choice); 2 = the game memory only.
 static int ScreenSideFrom(int memBase) {
     const int mode = globals::sideDetect; const int info = VoiceChat::snapshotLocalSlot.load();
     const bool onlineNow = VoiceChat::onlineMatchOpen.load() || VoiceChat::matchVoicePair.present;
     if (mode == 2) return memBase;
-    if (info >= 0 && (mode == 1 || onlineNow)) return info;
-    return memBase;
+    if (mode == 1) return info >= 0 ? info : memBase;
+    // Automatic: the game memory is what the screen really shows (checked in logs: online the match info could say Player 1 while the fighter stood on the right), so it wins; the match info only fills in while the game memory does not know yet
+    (void)onlineNow;
+    return memBase >= 0 ? memBase : info;
 }
 static ImFont* LoadOverlayFont(ImGuiIO& io) {
     static const char* kFiles[][6] = {
@@ -91,6 +95,28 @@ namespace d3d12hook {
         return cachedHide;
     }
 
+    // HIT EFFECTS: reads only what the fighters are doing (hit result, damage, move state): no frame data, no frame numbers.
+    // Works with the frame data switched off and in the voice and restricted packages. Costs nothing while its master switch is OFF.
+    static void HitFxTick(bool fromLog, const std::optional<CameraSnapshot>& logCam) {
+        if ((!hitfx::cfg.on && !hitfx::cfg.sndOn) || !gameReader) { hitfx::Idle(); return; }
+        try {
+            std::shared_ptr<PlayerSnapshot> a, b; int frame = 0; std::optional<CameraSnapshot> cam;
+            if (fromLog) { a = gameLog.get(true, 0); b = gameLog.get(false, 0); frame = gameLog.last_frame(); cam = logCam; }
+            else { const auto s = gameReader->get_updated_state(0); if (!s || !s->p1 || !s->p2) { hitfx::Idle(); return; } a = s->p1; b = s->p2; frame = s->frame_count; cam = s->camera; }
+            if (!a || !b) { hitfx::Idle(); return; }
+            const auto mk = [](const std::shared_ptr<PlayerSnapshot>& p) {
+                hitfx::F f; f.ok = true; f.dmg = p->damage_taken; f.outcome = static_cast<int>(p->hit_outcome); f.simple = static_cast<int>(p->simple_state);
+                f.moveId = p->move_id; f.atk = static_cast<long long>(p->attack_type);
+                if (p->body_position && p->body_position->valid()) { f.pos = true; f.p = *p->body_position; }
+                return f; };
+            hitfx::F f[2] = { mk(a), mk(b) };
+            int me = 0; if (hitfx::cfg.who == 2) me = 1; else if (hitfx::cfg.who == 0) { const int m = resbus::memSlot.load(); me = m == 1 ? 1 : 0; }
+            hitfx::SetCamera(cam);
+            if (hitfx::picCount.load() > 0) hitfx::picsWantedUntil = GetTickCount64() + 1500;   // keep the sheet of the user's own pictures on the GPU while hit effects are on
+            hitfx::Feed(frame, f, me);
+        } catch (const std::exception& e) { hitfx::Idle(); static int shown = 0; if (shown++ < 3) console::AddLogError(std::format("hit effects read: {}", e.what())); }
+    }
+
     static void DrawCombatOverlay(ImGuiIO& io) {
         if (!overlayFont) return;
         if (globals::voiceOnly) {
@@ -121,6 +147,7 @@ namespace d3d12hook {
                 }
             }
             VoiceChat::localPlayerSlot = cachedSlot; VoiceChat::localScreenSide = cachedScreen;
+            HitFxTick(false, std::nullopt);   // the hit effects work in the voice package too (their own switch)
             overlay::Init(io, overlayFont, true);
             return;
         }
@@ -133,7 +160,9 @@ namespace d3d12hook {
         }
         previouslyHidden = hidden;
         // FA revisions need the same camera as the draw that follows them (the engine corrects numbers during gameLog.update).
-        try { overlay::SetCamera(gameReader && !hidden ? gameReader->read_camera() : std::nullopt); } catch (...) { overlay::SetCamera(std::nullopt); }
+        std::optional<CameraSnapshot> camNow;
+        try { camNow = gameReader && !hidden ? gameReader->read_camera() : std::nullopt; } catch (...) { camNow = std::nullopt; }
+        overlay::SetCamera(camNow);
         if (gameReader) {
             try {
                 if (!hidden) {
@@ -150,6 +179,7 @@ namespace d3d12hook {
                 VoiceChat::localPlayerSlot = -1; VoiceChat::localScreenSide = -1;
             }
         }
+        HitFxTick(!hidden, camNow);   // hit effects: own switch, independent of the frame data switch
         overlay::Init(io, overlayFont, hidden);
     }
 
@@ -248,12 +278,13 @@ namespace d3d12hook {
 
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-            heapDesc.NumDescriptors = 26;   // 0 = ImGui font, 1-7 = camera pictures, 8-23 = browser windows, 24-25 = the opponent's cameras 2 and 3
+            heapDesc.NumDescriptors = 27;   // 0 = ImGui font, 1-7 = camera pictures, 8-23 = browser windows, 24-25 = the opponent's cameras 2 and 3, 26 = the hit effects picture sheet
             if (FAILED(gDevice->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&gHeapSRV)))) {
                 LogHRESULT("CreateDescriptorHeap SRV", E_FAIL);
                 return oPresentD3D12(pSwapChain, SyncInterval, Flags);
             }
             camtex::OnHeap(gDevice, gHeapSRV);
+            pictex::OnHeap(gDevice, gHeapSRV);
             webtex::OnHeap(gDevice, gHeapSRV);
 
             gFrameContexts = new FrameContext[gBufferCount];
@@ -405,6 +436,7 @@ namespace d3d12hook {
                 return oPresentD3D12(pSwapChain, SyncInterval, Flags);
             }
 
+            pictex::Record(gCommandList, GetTickCount64());
             camtex::Record(gCommandList, GetTickCount64());   // camera pictures (only when a camera window is visible)
             webtex::Record(gCommandList, GetTickCount64());
             D3D12_RESOURCE_BARRIER barrier = {};
@@ -499,12 +531,13 @@ namespace d3d12hook {
 
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-            heapDesc.NumDescriptors = 26;   // 0 = ImGui font, 1-7 = camera pictures, 8-23 = browser windows, 24-25 = the opponent's cameras 2 and 3
+            heapDesc.NumDescriptors = 27;   // 0 = ImGui font, 1-7 = camera pictures, 8-23 = browser windows, 24-25 = the opponent's cameras 2 and 3, 26 = the hit effects picture sheet
             if (FAILED(gDevice->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&gHeapSRV)))) {
                 LogHRESULT("CreateDescriptorHeap SRV", E_FAIL);
                 return oPresent1D3D12(pSwapChain, SyncInterval, Flags, pParams);
             }
             camtex::OnHeap(gDevice, gHeapSRV);
+            pictex::OnHeap(gDevice, gHeapSRV);
             webtex::OnHeap(gDevice, gHeapSRV);
 
             gFrameContexts = new FrameContext[gBufferCount];
@@ -641,6 +674,7 @@ namespace d3d12hook {
                 return oPresent1D3D12(pSwapChain, SyncInterval, Flags, pParams);
             }
 
+            pictex::Record(gCommandList, GetTickCount64());
             camtex::Record(gCommandList, GetTickCount64());   // camera pictures (only when a camera window is visible)
             webtex::Record(gCommandList, GetTickCount64());
             D3D12_RESOURCE_BARRIER barrier = {};
@@ -729,6 +763,7 @@ namespace d3d12hook {
 
             if (!WaitForOverlayGPU()) return DXGI_ERROR_WAS_STILL_DRAWING;
             camtex::DetachHeap();
+            pictex::DetachHeap();
             webtex::DetachHeap();
             gfx::Detach();
             msdftext::Shutdown();
@@ -791,6 +826,7 @@ namespace d3d12hook {
         }
         menu::CamShutdown();
         camtex::Shutdown();
+        pictex::Shutdown();
         webtex::Shutdown();
         progwin::Stop();
         webwin::Stop();

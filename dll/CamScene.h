@@ -120,7 +120,8 @@ static void CamSceneDraw(ImDrawList* d, ImFont* font, ImVec2 o, ImVec2 sz, uint6
     CamSceneHud(d, font, o, sz);
     if (Ex.camPrevMoves) CamSceneMoveLists(d, o, sz);
 
-    const int localSlot = Ex.camPrevMeP2 ? 1 : 0;   // me on Player 1 (left) unless swapped
+    const int localSlot = SideFor(kSideCam, Ex.camPrevMeP2 ? 1 : 0);   // me on Player 1 (left) unless swapped (or a side was chosen)
+    camMirror = localSlot == 1;
     const int mineSlot = Ex.camSwap ? 1 - localSlot : localSlot, oppSlot = 1 - mineSlot;
     const float tile = 42.0f * OverlayScale();
     if (Ex.camPrevTiles) {   // the voice tiles with their mic / chat / camera icons, as in a fight
@@ -317,9 +318,14 @@ static void DrawCamScenePanel(uint64_t now) {
     XCheck("Show voice tiles and icons on the game screen", Ex.tilePreviewKeep, "OFF by default. Shows the real voice-tile preview (your tile and a '?' tile for the opponent) on the game screen while this menu is open, so you can see how the camera windows sit next to the real tiles.\nThe same setting is in the Voice tab, next to 'Preview tile position'.");
     ImGui::Unindent();
     ImGui::Unindent();
+    ImGui::SeparatorText("My side for the camera windows");
+    ImGui::Indent();
+    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Camera windows: my side"); ImGui::SameLine(ImGui::GetFontSize() * 17.0f);
+    SideKindCombo(kSideCam, ImGui::GetFontSize() * 9.0f, 2);   // the same setting as the Sides drop-down in the header, VOICE tab and the icon on the camera windows
+    ImGui::Unindent();
     ImGui::SeparatorText("Both previews");
     ImGui::Indent();
-    XCheck("Swap sides: me on Player 2 (right)", Ex.camPrevMeP2, "OFF by default: in the previews (this scene and the on-screen camera previews) you are Player 1 on the left and the sample opponent is on the right.\nTick it to put yourself on the right (Player 2). Only the previews change; in a real fight your side is found automatically.");
+    XCheck("Swap sides: me on Player 2 (right)", Ex.camPrevMeP2, "OFF by default: in the previews (this scene and the on-screen camera previews) you are Player 1 on the left and the sample opponent is on the right.\nTick it to put yourself on the right (Player 2). Only the previews change; in a real fight your side is found automatically (or the side you chose above).\nWhen 'Camera windows: my side' is set to left or right, the previews use that side. On Auto the previews use the side you really stand on when the game knows it (this tickbox only matters while it does not, for example in the main menu).");
     ImGui::Unindent();
     if (ImGui::Button("Reset window position and size##campv")) { Ex.camPrevX = Ex.camPrevY = Ex.camPrevW = Ex.camPrevH = -1; SaveAllSettings(); }
     Tip("Puts the preview window back at its default place (top right) and size. Hide and show it again with the button if it is already showing.");

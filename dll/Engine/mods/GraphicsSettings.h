@@ -8,7 +8,9 @@
 #include "Engine/game/GameThread.h"
 #include "Engine/game/Unreal.h"
 #include "Engine/mods/Upscaling.h"
+#include "Engine/mods/HudElements.h"
 #include "Engine/mods/HudHider.h"
+#include "Engine/mods/GlassFix.h"
 #include "Engine/mods/Lights.h"
 #include "Engine/mods/Mod.h"
 
@@ -25,6 +27,8 @@ public:
     // Quality: -1 = the game's own choice, else 0 Low .. 4 Cinematic. Method: -1 = game's own, else 0 None, 1 Lumen, 2 (GI: SSGI / reflections: SSR).
     int GiQuality() const { return m_globalIlluminationQuality; }
     int ReflectionQuality() const { return m_reflectionQuality; }
+    int EffectsQuality() const { return m_effectsQuality; }   // -1 game default, 0..4 Low..Cinematic (the game's own effect scalability)
+    void SetEffectsQuality(int value);
     int GiMethod() const { return m_globalIlluminationMethod; }
     int ReflectionMethod() const { return m_reflectionMethod; }
     void SetGiQuality(int value);
@@ -50,6 +54,10 @@ public:
 
     bool HideHud() const { return m_hideHud; }
     void SetHideHud(bool v) { m_hideHud = v; m_hudHider.SetHidden(v); }
+    HudElements& Hud() { return m_hudElements; }   // single HUD parts (ranks, prowess, win streaks ...): the HUD ELEMENTS chapter
+    bool GlassFixOn() const { return m_glassFixOn; }
+    void SetGlassFix(bool v) { m_glassFixOn = v; m_glassFix.SetWanted(v); }
+    std::string GlassFixStatus() const { return m_glassFix.Status(); }
 
     bool PostProcessingOff() const { return m_disablePostProcessingVolumes; }
     void SetPostProcessingOff(bool off);
@@ -87,8 +95,12 @@ private:
     bool m_disableWaterLighting = false;
     bool m_disableOtherLights = false;
     bool m_hideHud = false;
+    bool m_glassFixOn = false;
+    int m_effectsQuality = -1;
     Lights m_lights;
     HudHider m_hudHider;
+    HudElements m_hudElements;
+    GlassFix m_glassFix;
 };
 
 } // namespace t8e

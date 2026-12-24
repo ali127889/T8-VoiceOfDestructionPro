@@ -153,8 +153,14 @@
     <ClCompile Include="Engine\mods\FovChanger.cpp" />
     <ClCompile Include="Engine\mods\FpsUnlocker.cpp" />
     <ClCompile Include="Engine\mods\GraphicsSettings.cpp" />
+    <ClCompile Include="Engine\mods\GlassFix.cpp" />
+    <ClCompile Include="Engine\mods\HudElements.cpp" />
     <ClCompile Include="Engine\mods\HudHider.cpp" />
     <ClCompile Include="Engine\mods\Interpolation.cpp" />
+    <ClCompile Include="Engine\mods\StageProbe.cpp" />
+    <ClCompile Include="Engine\mods\StageWatch.cpp" />
+    <ClCompile Include="Engine\mods\EffectControl.cpp" />
+    <ClCompile Include="Engine\mods\StageLook.cpp" />
     <ClCompile Include="Engine\mods\Lights.cpp" />
     <ClCompile Include="Engine\mods\MatchmakingRecovery.cpp" />
     <ClCompile Include="Engine\mods\NetworkLag.cpp" />

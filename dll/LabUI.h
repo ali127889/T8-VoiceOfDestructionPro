@@ -706,7 +706,7 @@ static void AlDrawBar(const char* id, bool full) {
     ImGui::PushID(id);
     if (!full) {
         ImGui::TextColored(col, "Address list: %s%s", cur ? cur->name.c_str() : "not found", fits ? " (fits this game)" : cur ? " (made for another build)" : "");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The addresses the mod uses to read the game (voice, camera, matches, tournament, frame data). %s\nThe mod carries several lists inside itself and picks the one made for your game build at game start.", AlColorTip());
+        if (ImGui::IsItemHovered()) TipShow("The addresses the mod uses to read the game (voice, camera, matches, tournament, frame data). %s\nThe mod carries several lists inside itself and picks the one made for your game build at game start.", AlColorTip());
         if (next) { ImGui::SameLine(); if (ImGui::SmallButton("Try the next list")) AlUse(*next, true); Tip("Puts the next address list into memory_address.ini (the lists go round in a circle: original, updated, your own ones). Use it when voice, camera or tournament show nothing after a game update. Restart the game afterwards. Nothing is lost."); }
         if (!alMsg.empty()) ImGui::TextColored(ImVec4(0.6f, 0.9f, 0.6f, 1), "%s", alMsg.c_str());
         ImGui::PopID(); return;
@@ -719,7 +719,7 @@ static void AlDrawBar(const char* id, bool full) {
         const auto& it = alItems[i]; const ImVec4 c = it.fits ? ImVec4(0.55f, 0.95f, 0.55f, 1) : ImVec4(0.75f, 0.75f, 0.75f, 1);
         const std::string made = it.hasStamp ? "made for " + AddressLists::BuildText(it.stamp, it.size) : "does not say which build it is for";
         ImGui::TextColored(c, "%s%s  -  %s%s%s", it.current ? "> " : "  ", it.name.c_str(), made.c_str(), it.fits ? "  -  FITS THIS GAME" : "", it.failed ? "  -  did not work here" : "");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", it.note.c_str(), it.current ? "This is the list in use now." : "Not in use.");
+        if (ImGui::IsItemHovered()) TipShow("%s\n%s", it.note.c_str(), it.current ? "This is the list in use now." : "Not in use.");
         if (!it.current && it.number != 0) { ImGui::SameLine(); if (ImGui::SmallButton(("Use this one##alu" + std::to_string(i)).c_str())) AlUse(it, true); Tip("Puts this list into memory_address.ini. The mod remembers your pick for this game build, so the automatic pick does not undo it. Restart the game afterwards."); }
         if (it.failed) { ImGui::SameLine(); if (ImGui::SmallButton(("Forget##alf" + std::to_string(i)).c_str())) { AddressLists::ForgetFailed(AddressLists::ActivePath()); AlRefresh(); } Tip("The mod marked this list as not working with this game build and skips it. This clears that mark (for all lists) so they are all tried again."); }
     }
@@ -747,7 +747,7 @@ static void AlDrawToast(const ImGuiIO& io) {   // a short, quiet message at game
     if (ImGui::Begin("##addresslisttoast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove)) {
         ImGui::TextColored(bad ? ImVec4(1, 0.8f, 0.3f, 1) : ImVec4(0.55f, 0.95f, 0.55f, 1), "%s", AddressLists::startupNote.c_str());
         if (bad) { if (alItems.empty()) AlRefresh(); const auto* nx = AddressLists::NextForCycle(alItems); if (nx) { if (ImGui::SmallButton("Try the next list (needs a restart)##toastnext")) AlUse(*nx, true); ImGui::SameLine(); } }
-        if (ImGui::SmallButton("OK##toastok")) alToastGone = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Closes this message. It can be switched off in RESEARCH LAB > Known addresses.");
+        if (ImGui::SmallButton("OK##toastok")) alToastGone = true; if (ImGui::IsItemHovered()) TipShow("Closes this message. It can be switched off in RESEARCH LAB > Known addresses.");
     }
     ImGui::End();
 }
@@ -934,6 +934,34 @@ static void LabHoldTick() {   // Hold rows keep writing their value; remembered 
 }
 // ---------- structure view: the bytes around an address, read as numbers, floats and pointers ----------
 static char labStAddr[96] = ""; static int labStSize = 1; static std::vector<uint8_t> labStPrev; static std::vector<uint64_t> labStChg; static uintptr_t labStPrevAt = 0;
+static bool labDelOlderArmed = false;
+static int LabDeleteOlderRows(std::string* msg) {   // removes the rows still on an older game version; they are first saved as a list so nothing is lost
+    std::vector<LabWatch> gone; for (const auto& w : labWatch) if (LabRowOlder(w)) gone.push_back(w);
+    if (gone.empty()) return 0;
+    std::error_code ec; std::filesystem::create_directories(LabListDir(), ec);
+    const std::string nm = "removed-old-rows-" + LabListName(labBuildNow.empty() ? std::string("old") : labBuildNow);
+    { std::lock_guard lk(labFileMutex); std::ofstream f(LabListDir() / (nm + ".tsv"), std::ios::trunc); if (f) f << LabRowsText(gone, false); if (!f) { if (msg) *msg = "The backup list could not be saved, so nothing was deleted."; return -1; } }
+    for (auto it = labWatch.begin(); it != labWatch.end();) { if (LabRowOlder(*it)) it = labWatch.erase(it); else ++it; }
+    LabSaveWatch(); labListsRead = false;
+    if (msg) *msg = "Deleted " + std::to_string(gone.size()) + " row(s). They were saved first as the list '" + nm + "' (Watch list > Saved lists).";
+    return static_cast<int>(gone.size());
+}
+static void LabDrawDeleteOlder(const char* id) {   // a two-step button: used in the Watch list and in the update banner (Diagnostics)
+    ImGui::PushID(id);
+    const int n = LabOlderCount();
+    if (n <= 0) { labDelOlderArmed = false; ImGui::PopID(); return; }
+    if (!labDelOlderArmed) {
+        if (ImGui::SmallButton("Delete the rows that were not updated")) labDelOlderArmed = true;
+        Tip("For the rows 'Update the rows' could not move. It does not delete anything yet: it asks you first, and saves the rows as a list before they go.");
+    } else {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 44.0f);
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.2f, 1.0f), "Are you sure? %d amber row%s will be deleted from the watch list. They are saved first as a list called 'removed-old-rows-...' (Watch list > Saved lists > Load) so you can get them back. After that, the lab does not know where those values are on this game version. To find a value again: RESEARCH LAB > Value search tab (search for the value in a fight, change it, search again), then add the address with 'Add to the watch list'. The mod cannot find these addresses by itself.", n, n == 1 ? "" : "s");
+        ImGui::PopTextWrapPos();
+        if (ImGui::SmallButton("Yes, delete them")) { std::string m; LabDeleteOlderRows(&m); labListMsg = m; labDelOlderArmed = false; }
+        ImGui::SameLine(); if (ImGui::SmallButton("No, keep them")) labDelOlderArmed = false;
+    }
+    ImGui::PopID();
+}
 static void DrawStructureView(const LabModule& mod) {
     ImGui::TextWrapped("STRUCTURE VIEW: the bytes around an address, each 4 bytes shown as a whole number and as a decimal, and each 8 bytes checked for being a pointer. Values that changed in the last second are yellow. Useful to find the fields next to one you already know.");
     Tip("Games keep one object's fields together. If you know where 'heat' is, the values around it (rage, timers, flags) are often right next to it. Watch the yellow values change while you play to tell which field is which. Right-click a row to add it to the watch list or to follow a pointer.");
@@ -1126,7 +1154,7 @@ static void DrawLabPage() {
               Tip("Adds rows the project already knows from game version 3.03.02: the frame counter, facing, opponent side, both characters, both moves, frame advantage and damage. They are only read, nothing is written. 'P1:' / 'P2:' rows show a value while a fight is running. Tick 'Show' on a row to see its value live on the game screen. If the game was updated, check them: some may need new addresses.");
               const int older = LabOlderCount(); if (older > 0) { ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1), "%d row%s found on an older game version (amber).", older, older == 1 ? "" : "s"); ImGui::SameLine(); if (ImGui::SmallButton("Update the rows for this game version")) { int l = 0; const int m = LabUpdateOlderRows(&l); labListMsg = std::to_string(m) + " row(s) moved to this game version" + (l ? ", " + std::to_string(l) + " could not be moved by themselves (still amber)." : "."); } Tip("Moves every amber row to this game version by itself where that is safe: fighter offsets stay as they are, and game addresses that moved in this update get their new address. Rows it cannot work out stay amber. Then check the dots.");
               if (!labListMsg.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", labListMsg.c_str()); }
-              ImGui::SameLine(); if (ImGui::SmallButton("Confirm all for this game version")) { for (auto& w : labWatch) if (LabRowOlder(w)) w.stamp = labBuildNow; LabSaveWatch(); } Tip("Only press this after you looked at the amber rows and they still show the right values."); }
+              ImGui::SameLine(); if (ImGui::SmallButton("Confirm all for this game version")) { for (auto& w : labWatch) if (LabRowOlder(w)) w.stamp = labBuildNow; LabSaveWatch(); } Tip("Only press this after you looked at the amber rows and they still show the right values."); ImGui::SameLine(); LabDrawDeleteOlder("labdelolder"); }
               ImGui::Checkbox("Tell me once when the game was updated and saved rows need checking##labwn", &Ex.labWatchNote); Tip("Default ON. One notice per game version, and only when some saved rows were found on another version. Never on the game screen's overlay. The row marks stay either way.");
               if (!labListsRead) LabListsRefresh(); static char ln[48] = ""; static int sel = 0; if (sel >= static_cast<int>(labLists.size())) sel = 0;
               if (ImGui::TreeNodeEx("Saved lists##labsl", ImGuiTreeNodeFlags_None)) {
@@ -1141,7 +1169,7 @@ static void DrawLabPage() {
                 int del = -1; for (size_t i = 0; i < labWatch.size(); ++i) { auto& w = labWatch[i]; ImGui::TableNextRow(); ImGui::PushID(static_cast<int>(i)); uintptr_t a0 = 0; const std::string v0 = LabWatchValue(w, &a0); const bool older = LabRowOlder(w); const int st = older ? 2 : (LabIsChain(w.spec) ? (a0 ? 1 : 3) : 0); /* st: 1 resolves, 2 older game version, 3 does not resolve now, 0 this-run address */ char nb[64], sb[160], tb[160]; std::snprintf(nb, sizeof nb, "%s", w.name.c_str()); std::snprintf(sb, sizeof sb, "%s", w.spec.c_str()); std::snprintf(tb, sizeof tb, "%s", w.note.c_str());
                     ImGui::TableSetColumnIndex(0);
                     if (st) { const ImVec2 p = ImGui::GetCursorScreenPos(); const float r = ImGui::GetTextLineHeight() * 0.28f; const ImU32 col = st == 1 ? IM_COL32(90, 210, 120, 255) : st == 2 ? IM_COL32(240, 180, 50, 255) : IM_COL32(150, 150, 150, 255); ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + r + 1, p.y + ImGui::GetTextLineHeight() * 0.5f + 2), r, col);
-                      if (ImGui::IsMouseHoveringRect(p, ImVec2(p.x + r * 2 + 4, p.y + ImGui::GetTextLineHeight() + 4))) ImGui::SetTooltip(st == 1 ? "The address resolves now." : st == 2 ? "Found on an older game version: check it, then press 'OK for this version'. Write and Hold are off until then." : "The address does not resolve right now (not in a match, or the path no longer fits this game)."); ImGui::SetCursorPosX(ImGui::GetCursorPosX() + r * 2 + 6); }
+                      if (ImGui::IsMouseHoveringRect(p, ImVec2(p.x + r * 2 + 4, p.y + ImGui::GetTextLineHeight() + 4))) TipShow(st == 1 ? "The address resolves now." : st == 2 ? "Found on an older game version: check it, then press 'OK for this version'. Write and Hold are off until then." : "The address does not resolve right now (not in a match, or the path no longer fits this game)."); ImGui::SetCursorPosX(ImGui::GetCursorPosX() + r * 2 + 6); }
                     ImGui::SetNextItemWidth(-1); if (ImGui::InputText("##n", nb, sizeof nb)) w.name = nb; if (ImGui::IsItemDeactivatedAfterEdit()) LabSaveWatch();
                     ImGui::TableSetColumnIndex(1); ImGui::SetNextItemWidth(-1); if (ImGui::InputText("##s", sb, sizeof sb)) w.spec = sb; if (ImGui::IsItemDeactivatedAfterEdit()) { w.stamp = labBuildNow; LabSaveWatch(); }   // a new address typed in is made for this game build
                     ImGui::TableSetColumnIndex(2); ImGui::SetNextItemWidth(-1); if (ImGui::Combo("##t", &w.type, kLabTypeNames, 6)) LabSaveWatch();

@@ -17,7 +17,7 @@ catch {
 }
 Write-Host ''
 if ($ok) {
-    Write-Host '=== BUILD FINISHED OK ===  (your files are in artifacts\public\<name> and artifacts\private\<name>: the zips, the source zip, the documents and the licences)' -ForegroundColor Green
+    Write-Host '=== BUILD FINISHED OK ===  (everything is in ONE folder: artifacts\<name>: the zips, the source zip, the documents and the licences)' -ForegroundColor Green
 } else {
     Write-Host '=== BUILD FAILED ===  Scroll up to the first red error. The whole output is also saved in build-log.txt' -ForegroundColor Red
 }

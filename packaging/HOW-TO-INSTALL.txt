@@ -38,16 +38,13 @@ WHICH FILE IS WHICH
   UPDATE-LOG.txt       what changed in each build, and what is planned.
 
 THE PACKAGES (the name of the zip says which one you have)
-  T8-VoiceOfDestructionPro-<tag>-no_frames-build.zip
-      voice chat, text chat, camera, graphics, windows, movesets, research lab, engine. No frame data at all: built in, nothing can turn it on.
-  T8-FrameOfDestruction-<tag>-full_unrestricted-build.zip
-      everything, with frame data. Online, frame data is used only when the opponent uses it too
-      (a tickbox you can turn off).
-  T8-FrameOfDestruction-<tag>-offline_frames_only-build.zip
-      frame data and the research lab work OFFLINE only: they are held back in every online match,
-      whether or not the opponent has the mod. This rule is built in and cannot be changed.
-      Everything else works online as normal.
-  T8-FrameOfDestruction-<tag>-restricted_online_use-build.zip
+  (FD = frame data)
+  T8-VoiceOfDestructionPro-STANDARD-<tag>.zip
+      everything except frame data: voice chat, text chat, camera, graphics, windows, movesets, research lab, engine. Built in, nothing can turn frame data on.
+  T8-FrameOfDestructionPro-FULL_FD-<tag>.zip
+      everything, with frame data. Online, frame data is used only when the opponent uses it too,
+      as in RESTRICTED_FD. You can untick that after reading a warning window. Please use this option responsibly.
+  T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip
       online, frame data only works when your opponent has frame data on too (the original mod or
       this mod). The research lab works offline only. These rules are built in and cannot be changed.
 
@@ -55,21 +52,21 @@ BUILDING FROM SOURCE (source zip)
   1. Needs Windows PowerShell 5.1+ and Visual Studio / Build Tools with MSVC v143 and the Windows 10/11 SDK.
   2. Unzip the source into a new folder (not inside the game folder).
   3. Double-click Build.bat. All steps and errors stay visible in the window.
-  4. The zips, the source zip, the documents and the licences are in artifacts\public\<name> (3 packages) and artifacts\private\<name> (all 4 packages, only when BuildPrivate = $true in build-release.psd1); the name carries the build tag, for example v0.68_213.
+  4. The zips, the source zip, the documents and the licences are in one folder, artifacts\<name>; the name carries the build tag, for example v0.68_213.
   More is in HOW-TO-BUILD.txt (in the source zip).
 
 CREDITS
-  {{ProductName}} is built on T8-FrameOfDestruction by nullentrypoint (MIT license),
+  T8-FrameOfDestruction by nullentrypoint (MIT)
       https://github.com/nullentrypoint/T8-FrameOfDestruction
-  dinput8.dll: Ultimate ASI Loader by ThirteenAG (MIT license),
+  Ultimate ASI Loader by ThirteenAG (MIT)
       https://github.com/ThirteenAG/Ultimate-ASI-Loader
-  The moveset engine: TKMovesets2 by Kiloutre (freeware / open source, included with permission),
-      https://github.com/Kiloutre/TKMovesets2  (see plugins\T8FrameOfDestruction\MovesetEngine\CREDITS.txt)
-  The motbin reading / converting / live-swap method comes from the public Polaris TKData Mod Editor
-      (UMIN, Ali, dawc17), used with the permission of this mod's author.
-  The FPS & ENGINE part is derived from the open source "tekken-overlay-rebuild" (GPLv3) by parsaes80,
-      itself a rebuild of TekkenOverlay by KulaGGin. Used with permission; the GPLv3 text applies to the
-      files in dll/Engine.
-  The overlay uses Dear ImGui by Omar Cornut and contributors (MIT license).
-  Browser windows use Microsoft Edge WebView2 (Microsoft.Web.WebView2).
-  All credit to the authors.
+  TKMovesets2 by Kiloutre
+      https://github.com/Kiloutre/TKMovesets2
+  Polaris TKData Mod Editor by UMIN, Ali, dawc17
+  tekken-overlay-rebuild by parsaes80 (GPLv3), a rebuild of TekkenOverlay by KulaGGin
+  Dear ImGui by Omar Cornut and contributors (MIT)
+  Microsoft Edge WebView2
+  TekkenBot
+      https://github.com/dcep93/TekkenBot
+  Universal-Dear-ImGui-Hook
+      https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook

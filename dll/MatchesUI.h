@@ -103,7 +103,7 @@ static void OvInteract(OvCfg& c, ImVec2 mn, ImVec2 mx, bool preview, float tbLef
     if (overBox || fontOpen == &c) {
         dl->AddRectFilled(f0, f1, fontOpen == &c ? IM_COL32(40, 120, 220, 250) : onAa ? IM_COL32(80, 80, 80, 252) : IM_COL32(18, 18, 18, 245), 4.0f * sc); dl->AddRect(f0, f1, IM_COL32(255, 255, 255, onAa ? 200 : 110), 4.0f * sc);
         dl->AddText(font, fs, ImVec2(f0.x + 6.0f * sc, f0.y + 3.0f * sc), IM_COL32(255, 255, 255, 255), "Aa Text");
-        if (onAa) ImGui::SetTooltip("Text size, layout (one line / two lines) and font of this box.\nThe same for you and your opponent: it is one setting of this box.");
+        if (onAa) TipShow("Text size, layout (one line / two lines) and font of this box.\nThe same for you and your opponent: it is one setting of this box.");
         if (fontOpen == &c) {
             dl->AddRectFilled(l0, l1, IM_COL32(18, 18, 18, 250), 4.0f); dl->AddRect(l0, l1, IM_COL32(255, 255, 255, 110), 4.0f);
             static const char* const lay[] = {"Layout: automatic (by width)", "Layout: all on ONE line", "Layout: info on its own line"};
@@ -111,7 +111,7 @@ static void OvInteract(OvCfg& c, ImVec2 mn, ImVec2 mx, bool preview, float tbLef
                 const ImVec2 a(l0.x, l0.y + rowH * i), b(l1.x, a.y + rowH); const bool h = io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y && io.MousePos.y < b.y;
                 if (i < nEx) {   // the extra rows of this box (scoreboard): the same choices as its tab in the menu
                     const OvExtra& e = ovExtraP[i]; const float md = (a.x + b.x) * 0.5f;
-                    if (h && e.tip) ImGui::SetTooltip("%s", e.tip);
+                    if (h && e.tip) TipShow("%s", e.tip);
                     if (e.names) {
                         dl->AddRectFilled(a, b, h ? IM_COL32(70, 70, 70, 240) : IM_COL32(35, 35, 35, 240), 3.0f); dl->AddText(font, fs, ImVec2(a.x + 6.0f, a.y + 3.0f), IM_COL32(255, 255, 255, 255), e.names[std::clamp(*e.v, e.lo, e.hi)]);
                         if (h && ImGui::IsMouseClicked(0)) { *e.v = *e.v >= e.hi ? e.lo : *e.v + 1; SaveAllSettings(); return; }
@@ -151,7 +151,7 @@ static void OvInteract(OvCfg& c, ImVec2 mn, ImVec2 mx, bool preview, float tbLef
         else { grip = nullptr; SaveAllSettings(); }
         return;
     }
-    if (overBox && !c.pin && !onPin) { dl->AddRectFilled(ImVec2(mn.x, mn.y), ImVec2(mn.x + 3.0f, mx.y), IM_COL32(255, 255, 255, 110)); dl->AddRectFilled(ImVec2(mx.x - 3.0f, mn.y), mx, IM_COL32(255, 255, 255, 110)); if (onGrip) ImGui::SetTooltip("Pull to stretch this box wider or narrower."); }
+    if (overBox && !c.pin && !onPin) { dl->AddRectFilled(ImVec2(mn.x, mn.y), ImVec2(mn.x + 3.0f, mx.y), IM_COL32(255, 255, 255, 110)); dl->AddRectFilled(ImVec2(mx.x - 3.0f, mn.y), mx, IM_COL32(255, 255, 255, 110)); if (onGrip) TipShow("Pull to stretch this box wider or narrower."); }
     if (act) return;
     if (onGrip && !onPin) { ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW); if (ImGui::IsMouseClicked(0)) { grip = &c; return; } }
     if (c.pin || onGrip || onPin) return;
@@ -468,11 +468,22 @@ static void OppIcon(uint64_t key) {
 // The game is read for each fighter's damage taken. Idea: the damage counters fall back when a new round starts, and the fighter who took LESS damage in the
 // round won it. Nothing here is proven yet: every step is written to the research log so it can be checked, and anything unclear stays unmarked.
 struct RsRound { int w; int a, b; };   // one counted round: who won (0 = me, 1 = them, -1 a draw) and the damage each took
-struct RsAutoT { std::vector<RsRound> hist; int wins[2] = {0, 0}, rounds = 0, lastWinner = -1, draws = 0; int maxD[2] = {0, 0}, lastD[2] = {0, 0}; int lastFrame = -1; uint64_t lastBoundary = 0; bool seen = false; };
+struct RsAutoT { std::vector<RsRound> hist; int wins[2] = {0, 0}, rounds = 0, lastWinner = -1, draws = 0; int maxD[2] = {0, 0}, lastD[2] = {0, 0}; int lastFrame = -1; uint64_t lastBoundary = 0; bool seen = false; int played = 0; };   // played = frames the game really ran since this round started (a frozen counter = old warm-up values, not a round)
 static bool mhOffAct = false;   // an offline fight (against the computer) is being counted
 static RsAutoT rsAu; static uint64_t rsLastSerial = 0, rsNextLine = 0; static int rsLogFrame = -1, rsLogD[2] = {0, 0}; static bool rsLogValid = false; static int rsLastSideMem = -2, rsLastSideSnap = -2;
 static void RcMatchReset(); static void RcTick(uint64_t now); static void RcRefine(uint64_t now); static std::string RcStatusText();   // the exact round score (defined in LabUI.h)
 static void RsReset() { rsAu = RsAutoT{}; RcMatchReset(); }
+// ONLINE rounds-needed, learned from finished online matches (the offline number above comes from offline fights, and an online lobby can have other rules). Only used to split a SET into its games:
+// the number counts once the same value came out of two finished matches in a row (the first match after the rules were changed teaches the new number, so a changed rule can only be wrong for one match).
+static int rsOnLearn = 0, rsOnStreak = 0;
+static void RsOnlineLearn(const char* why) {   // called when a match really ended (the fighters were loaded again): the winner's rounds are the rounds needed
+    if (rsAu.draws > 0 || rsAu.lastWinner < 0) return;
+    const int best = (std::max)(rsAu.wins[0], rsAu.wins[1]);
+    if (rsAu.wins[0] == rsAu.wins[1] || best < 1 || best > 5 || rsAu.wins[rsAu.lastWinner] != best) return;
+    if (best == rsOnLearn) ++rsOnStreak; else { rsOnLearn = best; rsOnStreak = 1; }
+    gfx::LogLine(logRs, "online rounds needed (%s): %d, seen %d match(es) in a row%s", why, rsOnLearn, rsOnStreak, rsOnStreak >= 2 ? " - sets are split with this number" : "");
+}
+static int RsSplitNeed() { return Ex.mh.roundsNeed > 0 ? Ex.mh.roundsNeed : (rsOnStreak >= 2 ? rsOnLearn : 0); }   // 0 = not sure: no split
 // Is what just ended really a round? A round ends with a K.O. (the loser has taken a lot of damage) or a time-out (the round ran for a long time). A small amount of damage that is
 // recovered a moment later (a jab, a grey bar healing) also makes the counters "fall back", but that is NOT a round: in the 09:05 / 09:08 logs of build 109 two such events were counted
 // as rounds I had won, which turned a 2 - 3 loss into "4 - 3 WIN".
@@ -484,7 +495,7 @@ static bool RsRoundReal(uint64_t now) {
 // Returns false when the event was NOT a round (nothing is counted and the round keeps running).
 static bool RsCloseRound(const char* why, uint64_t now, int mode) {
     const size_t histBefore = rsAu.hist.size();
-    struct RcAfter { size_t h0; uint64_t t; ~RcAfter() { if (rsAu.hist.size() > h0) RcRefine(t); } } rcAfter{histBefore, now};   // when a round was counted: check it against the exact score (if that is on)
+    struct RcAfter { size_t h0; uint64_t t; ~RcAfter() { if (rsAu.hist.size() > h0) { RcRefine(t); if (rsAu.lastWinner >= 0) hitfx::FireGlobal(rsAu.lastWinner == 0 ? 1 : 0, hitfx::EV_ROUND); } } } rcAfter{histBefore, now};   // when a round was counted: check it against the exact score (if that is on)
     int a = rsAu.lastD[0], b = rsAu.lastD[1];   // the damage at the END of the round (a timeout is decided by what is left, and some damage is recovered during a round); the highest value only breaks a tie
     if (mode != 1 && !RsRoundReal(now)) { gfx::LogLine(logRs, "NOT a round (%s): only %d / %d damage and %lld s since the last round started, probably damage that healed back", why, a, b, rsAu.lastBoundary ? static_cast<long long>((now - rsAu.lastBoundary) / 1000) : -1LL); return false; }
     if (a == b) { a = rsAu.maxD[0]; b = rsAu.maxD[1]; }
@@ -500,9 +511,15 @@ static void RsFeed(uint64_t now) {   // called every frame while a match is open
     const int fr = resbus::frame.load(), d0 = resbus::dmg[0].load(), d1 = resbus::dmg[1].load();
     if (!rsAu.seen) { rsAu.seen = true; rsAu.maxD[0] = rsAu.lastD[0] = d0; rsAu.maxD[1] = rsAu.lastD[1] = d1; rsAu.lastFrame = fr; rsAu.lastBoundary = now; gfx::LogLine(logRs, "automatic: first reading, damage %d / %d, frame %d", d0, d1, fr); return; }   // lastBoundary = when the round now running started (the first one: when the fight was first seen)
     const bool dropped = (d0 < rsAu.lastD[0] || d1 < rsAu.lastD[1]) && d0 <= 5 && d1 <= 5, rewound = fr >= 0 && rsAu.lastFrame >= 0 && fr + 120 < rsAu.lastFrame;
+    if (fr > rsAu.lastFrame && fr - rsAu.lastFrame < 600) rsAu.played += fr - rsAu.lastFrame;   // the fight clock really ran
+    if ((dropped || rewound) && rsAu.played < 300 && now - rsAu.lastBoundary > 2500) {   // the readings were frozen old values (the warm-up before the loading screen), now the real fight starts: not a round
+        gfx::LogLine(logRs, "NOT a round (%s): the game clock did not run (%d frames) since this round started, these were old values from before the loading screen; the real fight starts now", dropped ? "damage counters fell back" : "frame counter went back", rsAu.played);
+        rsAu.lastBoundary = now; rsAu.maxD[0] = d0; rsAu.maxD[1] = d1; rsAu.lastD[0] = d0; rsAu.lastD[1] = d1; rsAu.lastFrame = fr; rsAu.played = 0;
+        return;
+    }
     bool closed = false;
     if ((dropped || rewound) && now - rsAu.lastBoundary > 2500 && (rsAu.maxD[0] > 0 || rsAu.maxD[1] > 0)) closed = RsCloseRound(dropped ? "damage counters fell back" : "frame counter went back", now, dropped ? 0 : 1);
-    if (closed) { rsAu.lastBoundary = now; rsAu.maxD[0] = d0; rsAu.maxD[1] = d1; }
+    if (closed) { rsAu.lastBoundary = now; rsAu.maxD[0] = d0; rsAu.maxD[1] = d1; rsAu.played = 0; }
     else { rsAu.maxD[0] = (std::max)(rsAu.maxD[0], d0); rsAu.maxD[1] = (std::max)(rsAu.maxD[1], d1); }
     rsAu.lastD[0] = d0; rsAu.lastD[1] = d1; rsAu.lastFrame = fr;
 }
@@ -549,7 +566,8 @@ static void MhApplyAuto(MhMatch& mt) {   // only when it is clear: one fighter w
     const int me = VoiceChat::localPlayerSlot.load(); const int id = static_cast<int>(rsAu.rounds);
     if (me < 0) { gfx::LogLine(logRs, "automatic result: NOT set, my side is unknown"); return; }
     const int mine = rsAu.wins[0], theirs = rsAu.wins[1];   // the fighter readings are already "me first" (the reader swaps them by my side): index 0 is ME. Using my slot here swapped them a second time
-    const int need = Ex.mh.roundsNeed > 0 ? Ex.mh.roundsNeed : Ex.mh.roundsLearned;   // 0 = not known yet
+    const int need = Ex.mh.roundsNeed > 0 ? Ex.mh.roundsNeed : (Ex.mh.roundsLearned >= 2 && Ex.mh.roundsLearned <= 5 ? Ex.mh.roundsLearned : 0);   // 0 = not known yet (a learned number outside 2..5 is a wrong one and is ignored)
+    if (id > 9 || (std::max)(mine, theirs) > 5) { gfx::LogLine(logRs, "automatic result: NOT set (rounds counted %d - %d, %d round(s)): too many rounds for one match, a round was counted wrongly", mine, theirs, id); return; }
     if (id == 0 || (std::max)(mine, theirs) < (std::max)(2, need)) { gfx::LogLine(logRs, "automatic result: NOT set (rounds counted %d - %d, %d round(s)): not clear enough, left unmarked for you", mine, theirs, id); return; }
     // First to N rounds: without a draw the winner of the LAST round is the winner of the match and has exactly N rounds (the loser fewer). If the count and the last round disagree, or the count does not fit
     // (for example 4 - 3 when 3 rounds win), a round was counted wrongly: then the last round decides.
@@ -588,7 +606,7 @@ static void MhApplyAuto(MhMatch& mt) {   // only when it is clear: one fighter w
     }
     if (!result) { gfx::LogLine(logRs, "automatic result: NOT set (rounds counted %d - %d do not fit a first-to-%d match and the last round was not clear)", mine, theirs, need); return; }
     mt.note += std::string(mt.note.empty() ? "" : " ") + "(automatic: rounds " + std::to_string(shownMine) + "-" + std::to_string(shownTheirs) + how + ")";
-    gfx::LogLine(logRs, "automatic result: %s (rounds %d - %d%s)", result == 1 ? "WIN" : "LOSS", shownMine, shownTheirs, how.c_str()); MhResult(&mt, result);
+    gfx::LogLine(logRs, "automatic result: %s (rounds %d - %d%s)", result == 1 ? "WIN" : "LOSS", shownMine, shownTheirs, how.c_str()); MhResult(&mt, result); hitfx::FireGlobal(result == 1 ? 1 : 0, hitfx::EV_MATCH);
 }
 static void MhSetPointHook(int side, int delta) {   // a point added to the set also marks my last match (only when 'set -> match result' is ticked)
     if (!Ex.tt.master || !Ex.tt.linkSet || mhInLink || delta <= 0) return; MhEnsure(); MhMatch* m = mhOpen ? &mhCur : MhFind(mhLastId);
@@ -688,9 +706,10 @@ static bool mhPreview = false; static uint64_t mhPreviewUntil = 0;
 static void MhFrame() {
     const uint64_t now = GetTickCount64(); VoiceChat::onlineMatchOpen = mhOpen;
     if (Ex.mh.log) gfx::LogSet(logMh, true, MhLogDir()); else gfx::LogSet(logMh, false, L"");
-    resbus::wanted = Ex.mh.rsLog || Ex.mh.autoRes == 1 || Ex.mh.on || MvsIntroOn() || LabNeedsBus();
+    resbus::wanted = Ex.mh.rsLog || Ex.mh.autoRes == 1 || Ex.mh.on || MvsIntroOn() || MvsChgAny() || LabNeedsBus();
     gfx::LogSet(logRs, Ex.mh.rsLog, Ex.mh.rsLog ? MhLogDir() : std::wstring());
     RsSampleLog(now); if (mhOpen && Ex.mh.autoRes == 1) RsFeed(now);
+    { static bool lw = false; const bool w = mhOpen && Ex.mh.autoRes == 1; if (w != lw) { lw = w; if (const t8e::Mods* m = t8e::GetMods(); m && m->graphics) m->graphics->Hud().SetLightWatch(w); } }   // the round lights are only read (and logged) while an online match is recorded: they will tell us when a new game of a set starts
     {   // a rematch against the same opponent. The voice pair also drops out between ROUNDS, so that is no sign. The research log showed the real one: the game's frame counter restarts at 0-3 when the fighters are loaded again (match or rematch), but only at 32-45 for the next round.
         static int lastFr = -1;
         if (!mhOpen) lastFr = -1;
@@ -698,12 +717,34 @@ static void MhFrame() {
             const int fr = resbus::frame.load();
             if (lastFr > 60 && fr >= 0 && fr <= 25 && now - mhCurStartTick > 20000) {
                 gfx::LogLine(logMh, "rematch with the same opponent: the fighters were loaded again (frame counter %d -> %d), so a new match starts", lastFr, fr);
+                if (Ex.mh.autoRes == 1) RsOnlineLearn("fighters loaded again");
                 const MhMatch prev = mhCur; MhFinish(Ex.mh.on);
                 if (prev.opp) { HistRow hr; if (HistRead(prev.opp, hr)) { ++hr.count; hr.last = static_cast<long long>(std::time(nullptr)); HistWrite(hr); friendDirty = true; } }   // the list of players counts the rematch as one more game
                 mhOpen = true; mhCur = MhMatch{}; mhCur.start = static_cast<long long>(std::time(nullptr)); mhCur.id = static_cast<uint64_t>(mhCur.start) * 1000 + (now % 1000); mhCur.opp = prev.opp; mhCur.name = prev.name; mhCur.voice = prev.voice; mhCur.cam = prev.cam;
                 mhCurStartTick = now; mhNextRead = now + 4000; RsReset(); rsLastSerial = resbus::serial.load();
             }
             lastFr = fr;
+        }
+    }
+    {   // a SET against the same opponent: when somebody has already won the match (reached the rounds needed) and yet another round is counted, that round belongs to the NEXT game.
+        // The log of build 277 (17:16 - 17:20) showed 0-3, then 1-3, 1-4 in ONE record: the next game of a friendly set starts without the fighters being loaded again, so the rematch check above never fired
+        // and the result came out as LOSS for a match I won. The old game is saved first (with its own, clear result), the round that was just counted starts the new one.
+        static int prRounds = 0, prMax = 0;
+        if (!mhOpen || mhOffAct || Ex.mh.autoRes != 1) { prRounds = 0; prMax = 0; }
+        else {
+            if (rsAu.rounds < prRounds) { prRounds = rsAu.rounds; prMax = 0; }
+            const int need = RsSplitNeed();
+            if (rsAu.rounds == prRounds + 1 && need >= 1 && prMax >= need && rsAu.draws == 0 && rsAu.hist.size() >= 2 && rsAu.hist.back().w >= 0 && now - mhCurStartTick > 20000) {
+                const RsAutoT whole = rsAu; RsAutoT oldG = whole; const RsRound last = oldG.hist.back(); oldG.hist.pop_back();
+                --oldG.wins[last.w]; --oldG.rounds; oldG.lastWinner = oldG.hist.empty() ? -1 : oldG.hist.back().w; oldG.maxD[0] = oldG.maxD[1] = 0;   // maxD 0: the match end must not count one more round
+                gfx::LogLine(logMh, "set: a round was counted after somebody already had %d round(s) (%d - %d): the game before is saved on its own, the new game starts with that round", need, oldG.wins[0], oldG.wins[1]);
+                rsAu = oldG; const MhMatch prev = mhCur; MhFinish(Ex.mh.on);
+                if (prev.opp) { HistRow hr; if (HistRead(prev.opp, hr)) { ++hr.count; hr.last = static_cast<long long>(std::time(nullptr)); HistWrite(hr); friendDirty = true; } }
+                mhOpen = true; mhCur = MhMatch{}; mhCur.start = static_cast<long long>(std::time(nullptr)); mhCur.id = static_cast<uint64_t>(mhCur.start) * 1000 + (now % 1000); mhCur.opp = prev.opp; mhCur.name = prev.name; mhCur.voice = prev.voice; mhCur.cam = prev.cam;
+                mhCurStartTick = now; mhNextRead = now + 4000; RsReset(); rsLastSerial = resbus::serial.load();
+                rsAu.hist.push_back(last); rsAu.wins[last.w] = 1; rsAu.rounds = 1; rsAu.lastWinner = last.w; rsAu.seen = whole.seen; rsAu.lastFrame = whole.lastFrame; rsAu.lastBoundary = whole.lastBoundary; rsAu.played = whole.played;
+            }
+            prRounds = rsAu.rounds; prMax = (std::max)(rsAu.wins[0], rsAu.wins[1]);
         }
     }
     {   // OFFLINE fights (against the computer): no voice pair exists, so the fight is followed from the game reading alone. The rounds are counted the same way as online; a result is kept only when it is clear.
@@ -715,9 +756,9 @@ static void MhFrame() {
             MhEnsure(); MhMatch mm; mm.start = offStartT; mm.end = static_cast<long long>(std::time(nullptr)); mm.id = static_cast<uint64_t>(mm.start) * 1000 + (now % 1000); mm.opp = 0; mm.name = "Offline fight"; mm.voice = false; mm.cam = false; mm.off = true;
             mm.myChara = offCh[me]; mm.oppChara = offCh[1 - me];
             const int best = (std::max)(mine, theirs);
-            if (Ex.mh.roundsNeed == 0 && std::strcmp(why, "fighters loaded again") == 0 && best >= 2 && mine != theirs && best != Ex.mh.roundsLearned) { Ex.mh.roundsLearned = best; SaveAllSettings(); gfx::LogLine(logRs, "rounds needed to win a fight learned from a finished fight: %d", best); }   // a rematch is only offered after a finished match
-            const int need = Ex.mh.roundsNeed > 0 ? Ex.mh.roundsNeed : Ex.mh.roundsLearned > 0 ? Ex.mh.roundsLearned : 2;
-            const bool complete = best >= need;   // failsafe: a fight left early (pause menu, character select) is not a result, even when one side was ahead
+            if (Ex.mh.roundsNeed == 0 && std::strcmp(why, "fighters loaded again") == 0 && best >= 2 && best <= 5 && mine != theirs && best != Ex.mh.roundsLearned) { Ex.mh.roundsLearned = best; SaveAllSettings(); gfx::LogLine(logRs, "rounds needed to win a fight learned from a finished fight: %d", best); }   // a rematch is only offered after a finished match
+            const int need = Ex.mh.roundsNeed > 0 ? Ex.mh.roundsNeed : (Ex.mh.roundsLearned >= 2 && Ex.mh.roundsLearned <= 5) ? Ex.mh.roundsLearned : 2;
+            const bool complete = best >= need && best <= 5;   // (more than 5 rounds for one fighter is a miscount, e.g. practice-mode damage resets: no result) failsafe: a fight left early (pause menu, character select) is not a result, even when one side was ahead
             const bool clear = mine != theirs && complete;
             if (!complete) gfx::LogLine(logRs, "offline fight left early: best %d round(s), %d needed -> no result, no point", best, need);
             mm.note = std::string(complete ? "(automatic, offline: rounds " : "(left early, not counted: rounds ") + std::to_string(mine) + "-" + std::to_string(theirs) + ")"; mm.result = clear ? (mine > theirs ? 1 : 2) : 0;
@@ -752,11 +793,12 @@ static void MhFrame() {
 }
 
 // ---------------------------------------------------------------- hotkeys of both new chapters (ids 54..64), plugged into the key system in ExtrasUI.h
+static void HudKeyPoll(const std::function<bool(int)>& edge);   // defined in HudUI.h
 static void TtKeyPoll(const std::function<bool(int)>& edge);   // defined in TourneyUI.h
 static int* TtKeyPtr(int id);
 static const char* TtKeyName(int id);
 static int* NewKeyPtr(int id) { if (id == 84) return &Ex.eov.key; if (id == 85) return &Ex.enet.key; if (id == 54) return &Ex.mh.keyMark; if (id == 55) return &Ex.mh.keyLab; if (id == 66) return &Ex.mh.keyWin; if (id == 67) return &Ex.mh.keyLoss; if (id == 68) return &Ex.mh.keySwapTiles; if (id == 69) return &Ex.mh.keySideDetect; if (id == 72) return &Ex.mh.keyRec; if (id == 73) return &Ex.mh.keyAuto; if (id == 78) return &Ex.labKeyRec; if (id == 79) return &Ex.labKeyMark; if (id == 80) return &Ex.labKeyN1; if (id == 81) return &Ex.labKeyN2; if (id == 82) return &Ex.labKeyN3; if (id == 83) return &Ex.labKeyN4; if (id == 87) return &Ex.labKeyApply; if (id == 88) return &Ex.labKeyUndo; if (id == 89) return &Ex.labKeyLines; if (id == 90) return &Ex.keyBlockKM; if (id == 91) return &Ex.keyBlockPads; if (id == 92) return &Ex.keyStreamer; if (id == 93) return &Ex.keyFull; if (id == 94) return &Ex.keySizeUp; if (id == 95) return &Ex.keySizeDn; return TtKeyPtr(id); }
-static const char* NewKeyName(int id) { if (id == 84) return "show / hide the info overlay (graphics)"; if (id == 85) return "sync engine settings with the opponent for this match (graphics)"; if (id == 80) return "research lab: narrow the search - changed"; if (id == 81) return "research lab: narrow the search - unchanged"; if (id == 82) return "research lab: narrow the search - went up"; if (id == 83) return "research lab: narrow the search - went down"; if (id == 78) return "research lab: start / stop recording"; if (id == 79) return "research lab: add a marker to the recording"; if (id == 87) return "research lab: write the ticked watch-list rows"; if (id == 88) return "research lab: restore the ticked watch-list rows"; if (id == 89) return "research lab: show / hide the action lines on the game screen"; if (id == 92) return "streamer mode: on / off"; if (id == 93) return "overlay full screen: on / off"; if (id == 94) return "menu size: one step bigger"; if (id == 95) return "menu size: one step smaller"; if (id == 90) return "block game keyboard + mouse while the overlay is open: on / off"; if (id == 91) return "block game controllers while the overlay is open: on / off"; if (id == 72) return "turn match recording on / off"; if (id == 73) return "switch automatic results on / off"; if (id == 68) return "swap my tile side"; if (id == 69) return "switch how my side is found (game memory / match info)"; if (id == 54) return "add a marker to the last match note"; if (id == 55) return "show the opponent label for a few seconds"; if (id == 66) return "mark the last match as a WIN"; if (id == 67) return "mark the last match as a LOSS"; return TtKeyName(id); }
+static const char* NewKeyName(int id) { if (id == 84) return "show / hide the info overlay (graphics)";  if (id == 85) return "sync engine settings with the opponent for this match (graphics)"; if (id == 80) return "research lab: narrow the search - changed"; if (id == 81) return "research lab: narrow the search - unchanged"; if (id == 82) return "research lab: narrow the search - went up"; if (id == 83) return "research lab: narrow the search - went down"; if (id == 78) return "research lab: start / stop recording"; if (id == 79) return "research lab: add a marker to the recording"; if (id == 87) return "research lab: write the ticked watch-list rows"; if (id == 88) return "research lab: restore the ticked watch-list rows"; if (id == 89) return "research lab: show / hide the action lines on the game screen"; if (id == 92) return "streamer mode: on / off"; if (id == 93) return "overlay full screen: on / off"; if (id == 94) return "menu size: one step bigger"; if (id == 95) return "menu size: one step smaller"; if (id == 90) return "block game keyboard + mouse while the overlay is open: on / off"; if (id == 91) return "block game controllers while the overlay is open: on / off"; if (id == 72) return "turn match recording on / off"; if (id == 73) return "switch automatic results on / off"; if (id == 68) return "swap my tile side"; if (id == 69) return "switch how my side is found (game memory / match info)"; if (id == 54) return "add a marker to the last match note"; if (id == 55) return "show the opponent label for a few seconds"; if (id == 66) return "mark the last match as a WIN"; if (id == 67) return "mark the last match as a LOSS"; return TtKeyName(id); }
 static void MenuSizeStep(int d) {   // the menu size hotkeys: one preset up / down (Extra small .. Huge)
     const int cur = SnapMenuSize(globals::menuScalePercent); int i = 2; for (int k = 0; k < kMenuSizeCount; ++k) if (kMenuSizes[k].percent == cur) i = k;
     const int n = std::clamp(i + d, 0, kMenuSizeCount - 1);
@@ -766,6 +808,11 @@ static void MenuSizeStep(int d) {   // the menu size hotkeys: one preset up / do
 static void NewKeysPoll(const std::function<bool(int)>& edge) {
     if (edge(Ex.eov.key)) EngOvToggle();
     if (edge(Ex.enet.key)) EngNetOnceToggle();
+    if (edge(Ex.stg.key)) StageKeyPress();
+    if (edge(Ex.stg.keyNative)) StageKeyNative();
+    if (edge(Ex.stg.keyRandom)) StageKeyRandom();
+    if (edge(Ex.stg.keyOn)) StageToggleMaster();
+    StagePadPoll();
     if (edge(Ex.keyBlockKM)) { Ex.blockKM = !Ex.blockKM; SaveAllSettings(); Notify(Ex.blockKM ? "BLOCK KEYBOARD + MOUSE: ON" : "BLOCK KEYBOARD + MOUSE: OFF", "Same switch as the tickbox at the top of the overlay.", 2); }
     if (edge(Ex.keyFull) && isOpen) menuFullToggle = true;
     if (edge(Ex.keySizeUp)) MenuSizeStep(+1);
@@ -784,9 +831,15 @@ static void NewKeysPoll(const std::function<bool(int)>& edge) {
     if (edge(Ex.mh.keyLoss)) MhResultByKey(2);
     if (edge(Ex.mh.keyLab)) { mhLabPeekUntil = GetTickCount64() + 8000; if (!mhOpen && !Ex.mh.lab.on) Notify("OPPONENT LABEL", "Turn the label on in MATCHES & HISTORY > In-game label.", 3); }
     if (edge(Ex.mh.keySwapTiles)) { globals::swapTileSides = !globals::swapTileSides; SaveAllSettings(); Notify("TILE SIDE", globals::swapTileSides ? "Swapped: your tile is on the other side now." : "Normal: your tile is on your own side.", 3); }
-    if (edge(Ex.mh.keySideDetect)) { globals::sideDetect = globals::sideDetect == 2 ? 0 : 2; SaveAllSettings(); Notify("FIND MY SIDE", globals::sideDetect != 2 ? "Automatic: the match info online, game memory otherwise." : "Using the game memory (default).", 3); }
+    if (edge(Ex.mh.keySideDetect)) { globals::sideDetect = globals::sideDetect == 2 ? 0 : 2; SaveAllSettings(); Notify("FIND MY SIDE", globals::sideDetect != 2 ? "Automatic: the game memory, and the match info only while it is unknown." : "Using the game memory (default).", 3); }
     if (edge(Ex.mh.keyRec)) { Ex.mh.on = !Ex.mh.on; SaveAllSettings(); Notify(Ex.mh.on ? "MATCH RECORDING ON" : "MATCH RECORDING OFF", "", 2); }
     if (edge(Ex.mh.keyAuto)) { Ex.mh.autoRes = Ex.mh.autoRes ? 0 : 1; SaveAllSettings(); Notify(Ex.mh.autoRes ? "AUTOMATIC RESULTS ON" : "AUTOMATIC RESULTS OFF (manual)", "", 2); }
+    { const char* nm[5] = {"HIT EFFECT PICTURES FOR ME", "HIT EFFECT PICTURES FOR MY OPPONENT", "HIT EFFECT SOUNDS", "HIT EFFECT SOUNDS FOR ME", "HIT EFFECT SOUNDS FOR MY OPPONENT"};
+      for (int i = 0; i < 5; ++i) if (edge(hitfx::cfg.key[i])) { bool* sw = i == 0 ? &hitfx::cfg.sideOn[0] : i == 1 ? &hitfx::cfg.sideOn[1] : i == 2 ? &hitfx::cfg.sndOn : i == 3 ? &hitfx::cfg.sndSide[0] : &hitfx::cfg.sndSide[1]; *sw = !*sw; SaveAllSettings(); Notify((std::string(nm[i]) + (*sw ? ": ON" : ": OFF")).c_str(), "Same switch as in the HIT EFFECTS chapter.", 2); } }
+    if (edge(vfx::cfg.key[0])) { vfx::cfg.on = !vfx::cfg.on; vfx::Touch(); SaveAllSettings(); Notify(vfx::cfg.on ? "SINGLE EFFECTS: ON" : "SINGLE EFFECTS: OFF", "Same switch as in the HIT EFFECTS chapter, VISUAL EFFECTS tab.", 2); }
+    if (edge(vfx::cfg.key[2])) { if (t8e::Mods* em = t8e::GetMods()) { const bool v = !em->performance->m_disableEffects.load(); em->performance->m_disableEffects = v; SaveAllSettings(); Notify(v ? "ALL EFFECTS HIDDEN" : "EFFECTS SHOWN", "Same switch as 'Hide ALL particles and effects' in VISUAL EFFECTS (WHOLE GAME).", 2); } }
+    if (edge(vfx::cfg.key[1])) { if (vfx::cfg.on) { vfx::markReq = true; Notify("MARKED", "The effects of the last 2 seconds are in the VISUAL EFFECTS list (and the log).", 2); } else Notify("VISUAL EFFECTS IS OFF", "Switch it on first (HIT EFFECTS chapter, VISUAL EFFECTS tab).", 2); }
+    if (edge(Ex.fdn.keyEmoji)) { hitfx::cfg.on = !hitfx::cfg.on; SaveAllSettings(); Notify(hitfx::cfg.on ? "HIT EFFECTS: ON" : "HIT EFFECTS: OFF", "Same switch as 'Hit effects ON (master switch)' in the HIT EFFECTS chapter.", 2); }   // works in every package, also with frame data off
     if (!globals::voiceOnly) {
         auto& fh = menu::frameAdvantageHints;
         if (edge(Ex.fdn.keyMaster)) { fh.master = !fh.master; SaveAllSettings(); Notify(fh.master ? "FRAME DATA: ON" : "FRAME DATA: OFF", "Same switch as 'Frame data ON (master switch)' in TRAINING.", 2); }
@@ -795,6 +848,7 @@ static void NewKeysPoll(const std::function<bool(int)>& edge) {
         if (edge(Ex.fdn.keyDetail)) { fh.cDetail = !fh.cDetail; SaveAllSettings(); Notify(fh.cDetail ? "MIDDLE DETAIL LIST: ON" : "MIDDLE DETAIL LIST: OFF", "Same switch as 'More details in the middle' in TRAINING.", 2); }
     }
     TtKeyPoll(edge);
+    HudKeyPoll(edge);
 }
 
 // ---------------------------------------------------------------- the page
@@ -830,6 +884,7 @@ static void DrawResultModeCombo(const char* id) {   // the same setting in the M
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9); const char* me[] = {"Player 1", "Player 2"}; if (ImGui::Combo("In offline fights I am", &Ex.mh.offMe, me, 2)) SaveAllSettings();
         Tip("The mod cannot see which side you are on offline, so say it here. It decides what counts as your Win or Loss in the offline list.");
         { const char* rn[] = {"Automatic (learns from finished fights)", "1 round", "2 rounds", "3 rounds", "4 rounds", "5 rounds"}; int ri = std::clamp(Ex.mh.roundsNeed, 0, 5); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18); if (ImGui::Combo("Rounds needed to win a fight", &ri, rn, 6)) { Ex.mh.roundsNeed = ri; SaveAllSettings(); }
+          if (Ex.mh.roundsLearned > 0) { ImGui::SameLine(); if (ImGui::SmallButton("Forget the learned number##rlf")) { Ex.mh.roundsLearned = 0; SaveAllSettings(); } Tip("Clears the number the mod learned from finished fights (it learns it again). Use it if results stay empty after a wrong count."); }
           Tip((std::string("Failsafe: a fight you leave early (pause menu, back to character select) is NOT counted as a win, even when you were ahead. Automatic learns the number from fights that end with a rematch (now: ") + (Ex.mh.roundsLearned > 0 ? std::to_string(Ex.mh.roundsLearned) : std::string("not learned yet, 2 is used")) + "). Set it by hand if your fights use another number of rounds.").c_str()); }
         if (ImGui::Checkbox("Offline fights also score the tournament set", &Ex.mh.offLink)) SaveAllSettings();
         Tip("Default ON, so you can try the scoreboard with the computer or with a second person on the same game. The winner of an offline fight gets the point: game player 1 = scoreboard player 1, game player 2 = scoreboard player 2 (use 'Swap players' on the Set tab if they are the other way round). Needs the tickbox 'When I mark a match Win / Loss, add the point to the set'. Untick it to keep offline fights out of your sets.");
@@ -887,7 +942,7 @@ static void DrawMhEditor() {
 }
 static void MhRecordSwitch() {   // 'Record my matches' + its key: shown on the Match log tab AND the Settings tab (the same setting, the same key)
     MhCfg& h = Ex.mh;
-    if (ImGui::Checkbox("Record my matches", &h.on)) { SaveAllSettings(); if (!h.on && mhOpen) MhFinish(false); }
+    if (ImGui::Checkbox("Record my matches", &h.on)) { SaveAllSettings(); if (!h.on && mhOpen) MhFinish(false); } LwTarget(201);
     Tip("Default ON. When ticked, every match is added to the Match log (who won, who lost, when it started, how long it lasted, the opponent and the characters). Untick it and no list is made. A choice you saved earlier is kept. It uses the same match detection as the 'played before' pop-up. The same switch is on the Settings tab.");
     HotkeyRow("Key: recording on / off", 72, &h.keyRec, "Unassigned by default. The same switch as the tick above.");
 }
@@ -951,7 +1006,7 @@ static void DrawMhLogTab() {
             ImGui::TableSetColumnIndex(2);
             OppIcon(m.opp);   // a game controller for console players, the Steam picture for Steam players
             ImGui::TextUnformatted(HideName(MhNameOf(m)).c_str());
-            if (ImGui::IsItemHovered() && m.opp && !Ex.streamer) { HistRow th; if (HistRead(m.opp, th) && th.console) ImGui::SetTooltip("Console player\nTekken ID %s\nPlatform account: %s", th.tekken.empty() ? "not seen yet" : TekkenFmt(th.tekken).c_str(), th.platId.empty() ? "unknown" : th.platId.c_str()); }
+            if (ImGui::IsItemHovered() && m.opp && !Ex.streamer) { HistRow th; if (HistRead(m.opp, th) && th.console) TipShow("Console player\nTekken ID %s\nPlatform account: %s", th.tekken.empty() ? "not seen yet" : TekkenFmt(th.tekken).c_str(), th.platId.empty() ? "unknown" : th.platId.c_str()); }
             ImGui::TableSetColumnIndex(3); ImGui::TextUnformatted(m.myChara >= 0 ? MvsCharText(m.myChara).c_str() : "-");
             ImGui::TableSetColumnIndex(4); ImGui::TextUnformatted(m.oppChara >= 0 ? MvsCharText(m.oppChara).c_str() : "-");
             ImGui::TableSetColumnIndex(5); if (m.result == 1) ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.55f, 1), "WIN"); else if (m.result == 2) ImGui::TextColored(ImVec4(1, 0.5f, 0.45f, 1), "LOSS"); else ImGui::TextDisabled("-");
@@ -1141,14 +1196,14 @@ static void DrawMhHelpTab() {
     OvBullet("In-game label: shows the opponent, times played, your record and your note while a match starts. Position, size, colours and mouse dragging can all be set.");
     OvBullet("Everything is saved on this PC only (t8_matches.tsv) and is ON by default (untick 'Record my matches' to stop the list).");
     ImGui::Spacing(); OvNote("PRESETS, MASTER SAVE AND DIAGNOSTICS");
-    OvBullet("The 'Presets for Matches & History page' button at the top saves these settings under a name. MASTER SAVE > SAVE ALL also keeps them.");
+    OvBullet("The 'Presets for Matches & History page' button at the top saves these settings under a name. MASTER SAVE > SAVE EVERYTHING also keeps them.");
     OvBullet("t8matches.log (if ticked) and t8_matches.tsv can be ticked into the zip on UPDATES & DIAGNOSTICS.");
 }
 static void DrawMatchesPage() {
     MhFolderPicked();
     DrawTabPresets(9);
     if (ImGui::BeginTabBar("MhTabs")) {
-        if (ImGui::BeginTabItem("Match log")) { DrawMhLogTab(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Match log", nullptr, LwTabFlag("Match log"))) { DrawMhLogTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Players")) { DrawMhPlayersTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("In-game label")) { DrawMhLabelTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Settings")) { DrawMhSettingsTab(); ImGui::EndTabItem(); }

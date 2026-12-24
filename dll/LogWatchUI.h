@@ -50,6 +50,12 @@ static const std::vector<LwLog>& LwList() {
             [] { return Ex.conLog; }, [](bool on) { Ex.conLog = on; }, [] { return SettingsDir().wstring(); }, &logCon},
         {18, "Frame data log", "TRAINING", "TRAINING chapter > FRAME DATA LOG", 1, {nullptr, nullptr, nullptr}, "FRAME DATA LOG", 0, true, true, "t8framedata.log", "One line for every frame data number that is shown and one when the opponent check decides. Our own file; the original mod's files are not touched.",
             [] { return Ex.fdn.log; }, [](bool on) { Ex.fdn.log = on; }, [] { return SettingsDir().wstring(); }, &logFd},
+        {19, "Hit effects log", "HIT EFFECTS", "HIT EFFECTS chapter > HIT EFFECTS LOG", 13, {nullptr, nullptr, nullptr}, "HIT EFFECTS LOG", 0, true, true, "t8hiteffects.log", "One line for every hit, block, counter hit, throw, combo hit, launcher or wall hit that the hit effects saw, and whether a picture was shown. No frame numbers, no names.",
+            [] { return hitfx::cfg.log; }, [](bool on) { hitfx::cfg.log = on; }, [] { return SettingsDir().wstring(); }, &logHf},
+        {20, "Visual effects log", "HIT EFFECTS", "HIT EFFECTS chapter > VISUAL EFFECTS tab > VISUAL EFFECTS LOG", 13, {"VISUAL EFFECTS", nullptr, nullptr}, "VISUAL EFFECTS LOG", 0, true, true, "t8visualeffects.log", "One line for every game effect that starts in a fight (its name, what it belongs to) while the effect list is on, every 'mark this moment', and every change that was put on an effect. No names of players, no paths.",
+            [] { return vfx::cfg.log; }, [](bool on) { vfx::cfg.log = on; }, [] { return SettingsDir().wstring(); }, &logVf},
+        {21, "HUD elements log", "HUD ELEMENTS", "HUD ELEMENTS chapter > HUD ELEMENTS LOG", 14, {nullptr, nullptr, nullptr}, "HUD ELEMENTS LOG", 0, true, true, "t8hud.log", "One line for every change in the HUD ELEMENTS chapter: the switch, a part hidden or shown, my side of the screen, searches and the name check. No names of players, no paths.",
+            [] { return Ex.hud.log; }, [](bool on) { Ex.hud.log = on; }, [] { return SettingsDir().wstring(); }, &logHud},
     };
     return v;
 }
@@ -169,7 +175,7 @@ static void LwOptions(bool askBeforeOff) {
     { bool show = Ex.lwIcon;
       if (ImGui::Checkbox("Show the log icon in the overlay header##lwshow", &show)) { if (!show && askBeforeOff) lwHideAsk = true; else { Ex.lwIcon = show; SaveAllSettings(); } }
       Tip("ON by default. The icon sits next to the menu key all the time (grey \"Logs\" while nothing runs, coloured with a number while logs run); click it for the list. Switching it off keeps your logs running as they are; the Diagnostics section keeps its own dot."); }
-    if (ImGui::Checkbox("Tell me at game start when logs were left on##lwnotice", &Ex.lwNotice)) SaveAllSettings();
+    if (ImGui::Checkbox("Tell me at game start when logs were left on##lwnotice", &Ex.lwNotice)) SaveAllSettings(); LwTarget(231);
     Tip("ON by default. A short top-right message when the game starts and logs from your last session are still running (they can add lag).");
     { static const int mins[] = {0, 15, 30, 60}; static const char* labels[] = {"Never", "after 15 minutes", "after 30 minutes", "after 1 hour"};
       int idx = 0; for (int i = 0; i < 4; ++i) if (Ex.lwAutoMin == mins[i]) idx = i;
@@ -267,13 +273,13 @@ static void LwHeaderIcon(float x, float y, float h) {
     dl->AddText(ImVec2(lwIconMax.x - h * 0.2f - ts.x, lwIconMin.y + (h - ts.y) * 0.5f), c.on == 0 ? IM_COL32(235, 238, 245, 255) : IM_COL32(25, 15, 0, 255), b);
     if (ImGui::IsItemClicked(0)) { ImGui::OpenPopup("##lwpop"); lwAsk = 0; }
     if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("##lwctx");
-    if (hov && !ImGui::IsPopupOpen("##lwpop") && c.on == 0) ImGui::SetTooltip("No log is running.\nClick for the log list: turn any log on or off, jump to where it is, read the guide.\nRight-click: hide this icon.");
+    if (hov && !ImGui::IsPopupOpen("##lwpop") && c.on == 0) TipShow("No log is running.\nClick for the log list: turn any log on or off, jump to where it is, read the guide.\nRight-click: hide this icon.");
     else if (hov && !ImGui::IsPopupOpen("##lwpop")) {
         std::string t = c.every ? "EVERY log is running (" + std::to_string(c.on) + ")." : std::to_string(c.on) + " log(s) running";
         int k = 0; std::string names; for (const LwLog& e : LwList()) if (e.get()) { if (k < 6) { if (!names.empty()) names += ", "; names += e.name; } ++k; }
         if (!c.every) t += ": " + names + (k > 6 ? ", ..." : "") + ".";
         t += std::string("\nHeaviest: ") + kLwCostName[c.worst] + " (turquoise = light, amber = medium, red = heavy).\nClick to see them, jump to where each one is, or switch them off.\nRight-click: turn all logs off, hide this icon.\nLogs can slow the game slightly.";
-        ImGui::SetTooltip("%s", t.c_str());
+        TipShow("%s", t.c_str());
     }
 }
 

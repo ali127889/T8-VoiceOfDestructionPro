@@ -23,7 +23,7 @@ constexpr uintptr_t PPVOverrideGIMethod = 0x2FD;         // bit 0x10
 constexpr int GameDefaultAA = 0, FirstMethodAA = 1, UpscalingAA = 6;   // see AntiAliasingChoice()
 
 GraphicsSettings::GraphicsSettings(GameThread& gameThread, Gameplay& gameplay, Upscaling& upscaling)
-    : m_gameThread(gameThread), m_upscaling(upscaling), m_lights(gameplay), m_hudHider(gameplay)
+    : m_gameThread(gameThread), m_upscaling(upscaling), m_lights(gameplay), m_hudHider(gameplay), m_hudElements(gameThread, gameplay), m_glassFix(gameplay)
 {
     // Most of these reset when a map loads, so what was chosen is re-applied at fight start.
     gameplay.FightStart.Connect([this] { ApplyAll(); });
@@ -46,6 +46,9 @@ void GraphicsSettings::Load(const YAML::Node& section)
     m_disableOtherLights = Get(section, "ShouldDisableOtherLights", false);
     m_hideHud = Get(section, "ShouldDisableHUD", false);
     m_hudHider.SetHidden(m_hideHud);
+    m_effectsQuality = std::clamp(Get(section, "WantedEffectsQuality", -1), -1, 4);
+    m_glassFixOn = Get(section, "ShouldFixGlass", false);
+    m_glassFix.SetWanted(m_glassFixOn);
     ApplyLights();
     if (m_disablePostProcessingVolumes) {
         m_ppvTouched = true;
@@ -76,6 +79,8 @@ void GraphicsSettings::Save(YAML::Node section) const
     section["ShouldDisableWaterLighting"] = m_disableWaterLighting;
     section["ShouldDisableOtherLights"] = m_disableOtherLights;
     section["ShouldDisableHUD"] = m_hideHud;
+    section["ShouldFixGlass"] = m_glassFixOn;
+    section["WantedEffectsQuality"] = m_effectsQuality;
 }
 
 int GraphicsSettings::AntiAliasingChoice() const
@@ -99,6 +104,13 @@ void GraphicsSettings::SetGiQuality(int value)
     m_globalIlluminationQuality = std::clamp(value, -1, 4);
     if (m_globalIlluminationQuality >= 0)
         m_gameThread.ExecuteConsoleCommand(L"sg.GlobalIlluminationQuality =" + std::to_wstring(m_globalIlluminationQuality));
+}
+
+void GraphicsSettings::SetEffectsQuality(int value)
+{
+    m_effectsQuality = std::clamp(value, -1, 4);
+    if (m_effectsQuality >= 0)
+        m_gameThread.ExecuteConsoleCommand(L"fx.Niagara.QualityLevel =" + std::to_wstring(m_effectsQuality));
 }
 
 void GraphicsSettings::SetReflectionQuality(int value)
@@ -157,6 +169,8 @@ void GraphicsSettings::ApplyAll()
         m_gameThread.ExecuteConsoleCommand(L"sg.GlobalIlluminationQuality =" + std::to_wstring(m_globalIlluminationQuality));
     if (m_reflectionQuality >= 0)
         m_gameThread.ExecuteConsoleCommand(L"sg.ReflectionQuality =" + std::to_wstring(m_reflectionQuality));
+    if (m_effectsQuality >= 0)
+        m_gameThread.ExecuteConsoleCommand(L"fx.Niagara.QualityLevel =" + std::to_wstring(m_effectsQuality));
     if (!m_gameDefaultAA || m_upscaling.Enabled())
         ApplyAntiAliasing();
 

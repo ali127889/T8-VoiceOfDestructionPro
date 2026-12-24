@@ -4,11 +4,21 @@
 // The work is done by the engine part in dll/Engine (EngineCore.h); this file only draws the tab. Everything is OFF / "game default" until you change it.
 // Included inside GfxUI.h (after DrawGfxLogBox, before DrawGraphicsPage). Settings are saved by ExtrasSave (keys x_gfx_en_*), so presets, Master save and the reset buttons already cover them.
 
+static void EngOvLookSections();   // defined in EngineInfoUI.h
+static void EngInfoTie(const char* id);
 static bool engNew = false;   // the value a tickbox was just changed to (read right after EngTick returns true)
 static bool EngTick(const char* label, bool cur, const char* tip) {
     bool v = cur; const bool hit = ImGui::Checkbox(label, &v); Tip(tip);
     if (hit) engNew = v;
     return hit;
+}
+static void EngOvLookSub(const char* id) {   // the info overlay look as a thin sub-section, a little to the right; the frame rate and upscaler sections show the same settings
+    ImGui::Indent(ImGui::GetFontSize() * 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 1.0f));
+    const bool open = ImGui::CollapsingHeader((std::string("INFO OVERLAY LOOK: size, opacity, text, font, colours, position   (click to open and edit)###") + id).c_str());
+    ImGui::PopStyleVar();
+    if (open) { ImGui::TextDisabled("The same settings are in the FRAME RATE and UPSCALER sections."); EngOvLookSections(); }
+    ImGui::Unindent(ImGui::GetFontSize() * 1.5f);
 }
 static bool EngSection(const char* title, const char* tip) {
     const bool open = ImGui::CollapsingHeader(title); Tip(tip);
@@ -98,11 +108,37 @@ static void EngDrawStatus(t8e::Mods* m) {
     }
 }
 
+static void EngInfoTie(const char* id) {   // the info overlay switch and its look (the same settings as Graphics > Info overlay)
+    if (ImGui::Checkbox((std::string("Show these numbers in the info overlay on the game screen##engovtie") + id).c_str(), &Ex.eov.box.on)) SaveAllSettings();
+    Tip("The same switch as 'Show the info overlay' on the Graphics > Info overlay tab and in the other sections here. OFF by default. Choose which numbers it shows on that tab.");
+}
+
+// ---- approximate delay numbers, in grey: what the switches cost in time (estimates from the settings, plus the measured picture rate)
+static float EngPictureMs() { const float fr = ImGui::GetIO().Framerate; return fr > 1.0f ? 1000.0f / fr : 0.0f; }
+static float EngSmoothMs(t8e::Mods* m) { return (m && m->interpolation && m->interpolation->Enabled()) ? 1000.0f / 60.0f : 0.0f; }   // blends between the last two 60 Hz game steps: the picture is up to one step behind
+static float EngInputMs(t8e::Mods* m) { if (!m || !m->networkLag) return 0.0f; const int w = t8e::NetworkLag::OnlineNow() ? 1 : 0; return m->networkLag->Enabled(w) ? m->networkLag->Frames(w) * 1000.0f / 60.0f : 0.0f; }
+// One grey line that is worked out at most once a second, and only while it is on screen (the overlay is open, its section is open and the line is not scrolled out of view).
+// Outside that nothing is worked out: the last text is simply drawn again.
+static const char* kEngLineNote = "\n\nThis number is only worked out while the overlay is open, this section is open and this line is on screen (not scrolled out of view), and at most once a second. At any other time nothing is measured or calculated.";
+static void EngTimedLine(int slot, const std::function<std::string()>& make) {
+    static std::string txt[4]; static uint64_t at[4] = {};
+    if (slot < 0 || slot > 3) return;
+    const uint64_t now = GetTickCount64();
+    const bool onScreen = ImGui::IsRectVisible(ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetTextLineHeightWithSpacing()));
+    if (onScreen && (txt[slot].empty() || now - at[slot] >= 1000)) { txt[slot] = make(); at[slot] = now; }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", txt[slot].empty() ? " " : txt[slot].c_str());
+    ImGui::PopStyleColor();
+}
 static void EngDrawFps(t8e::Mods* m) {
     if (!EngSection("FRAME RATE (unlock and limit)", "Lets the game draw more than its own 60 frames a second, and limits it to the number you choose.")) return;
     auto& f = *m->fps;
     if (!f.Available()) { EngMissing("the game's frame rate value was not found on this game version."); return; }
     EngNote("The fighting itself keeps running in 60 steps a second; this changes how many pictures are drawn. Turn it off and the game goes back to its own limit.");
+    { const bool on = f.Enabled();
+      EngTimedLine(0, [on]() { char b[300]; const float fr = ImGui::GetIO().Framerate;
+          std::snprintf(b, sizeof b, on ? "Right now: a picture about every %.1f ms (%.0f pictures a second, measured). At the game's own limit of 60 a second it would be 16.7 ms." : "Right now: a picture about every %.1f ms (%.0f pictures a second, measured, with the game's own limit). Unlocked to 120 it would be about 8.3 ms.", EngPictureMs(), fr); return std::string(b); });
+      Tip((std::string("Measured from the pictures drawn right now, so it also shows what your graphics card manages. A shorter time between pictures means what you see is more up to date. The fighting itself always runs in 60 steps a second.") + kEngLineNote).c_str()); }
     if (EngTick("Unlock the frame rate##engfps", f.Enabled(), "ON: the game's 60 fps limit is lifted and your chosen limit is used instead. OFF: nothing is changed in the game.")) { f.SetEnabled(engNew); SaveAllSettings(); }
     ImGui::BeginDisabled(!f.Enabled());
     int fps = f.Fps();
@@ -136,12 +172,19 @@ static void EngDrawFps(t8e::Mods* m) {
     }
     if (EngTick("Precise frame limiter##engprec", f.Precise(), "ON: this mod waits exactly the right time between pictures, so the frame times are even. OFF: the game's own limit setting is used (can be a little uneven).")) { f.SetPrecise(engNew); SaveAllSettings(); }
     ImGui::EndDisabled();
+    EngInfoTie("fps");
+    EngOvLookSub("engovlookfps");
+    Tip("The same settings as on the Graphics > Info overlay tab (LOOK and MOVE sections). You can also drag the overlay on the game screen.");
 }
 
 static void EngDrawInterp(t8e::Mods* m) {
     if (!EngSection("SMOOTH MOTION (in-between pictures)", "Draws extra in-between positions of the camera and the fighters so motion looks smooth above 60 fps.")) return;
     auto& it = *m->interpolation;
     EngNote("Only useful together with the frame rate unlock above, set higher than 60. Without it the game has no extra pictures to fill.");
+    { const bool on = m->interpolation->Enabled();
+      EngTimedLine(1, [on]() { return std::string(on ? "Right now: smooth motion adds about 16.7 ms to what you see (an estimate: the picture shows a position between the last two game steps). Motion looks smoother than 60 steps a second."
+                                                     : "Right now: it adds nothing (it is off). Switched on it would add about 16.7 ms to what you see (an estimate) and motion would look smoother."); });
+      Tip((std::string("An estimate from how it works, not a measurement: the camera and fighters are drawn between the last two game steps, so the picture is up to one game step (1/60 s = 16.7 ms) behind the newest one. It does not change when your button presses count, only what you see.") + kEngLineNote).c_str()); }
     if (EngTick("Smooth the motion between game steps##enginterp", it.Enabled(), "ON: camera, fighter positions and bones are blended between two game steps. OFF: motion is exactly what the game gives (60 steps a second).")) { it.SetEnabled(engNew); SaveAllSettings(); }
     if (it.Enabled() && !m->fps->Enabled()) { ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "The frame rate unlock is off, so there is nothing to smooth yet."); }
 }
@@ -155,12 +198,20 @@ static void EngDrawFov(t8e::Mods* m) {
     ImGui::BeginDisabled(!v.m_enabled.load());
     float fov = v.m_wantedFOV.load(); const float gameFov = v.m_gameFov.load();
     float shown = fov > 0.0f ? fov : (gameFov > 0.0f ? gameFov : 60.0f);
+    const float fovMax = Ex.fovUnlimited ? 500.0f : 200.0f;
+    if (!Ex.fovUnlimited && fov > fovMax) { v.SetFov(fovMax); fov = fovMax; shown = fovMax; }   // unlimited was turned off: back under the limit
     ImGui::SetNextItemWidth(260.0f);
-    if (ImGui::SliderFloat("##engfovv", &shown, 5.0f, 150.0f, "%.0f degrees")) v.SetFov(shown);
+    if (ImGui::SliderFloat("##engfovv", &shown, 5.0f, fovMax, "%.0f degrees")) v.SetFov(shown);
     if (ImGui::IsItemDeactivatedAfterEdit()) SaveAllSettings();
     Tip("Field of view in degrees. Bigger = wider picture, more of the stage, smaller fighters. Until you move this, the game's own value is used.");
     ImGui::SameLine(); if (ImGui::SmallButton("Game default##engfovr")) { v.SetFov(-1.0f); SaveAllSettings(); }
     Tip("Stops changing the field of view; the game uses its own again.");
+    { float ex = shown; ImGui::SetNextItemWidth(120.0f);
+      ImGui::InputFloat("Exact number (degrees)##engfovex", &ex, 0.0f, 0.0f, "%.1f"); if (ImGui::IsItemDeactivatedAfterEdit()) { v.SetFov(std::clamp(ex, 5.0f, fovMax)); SaveAllSettings(); }
+      Tip("Type the exact field of view and press Enter. Without 'Unlimited' the highest number you can use is 200; the slider uses the same limit."); }
+    if (ImGui::Checkbox("Unlimited (no limit of 200 degrees, up to 500)##engfovunl", &Ex.fovUnlimited)) SaveAllSettings();
+    Tip("OFF (default): the slider and the number box stop at 200 degrees. ON: they go up to 500. Very high numbers make the picture stretch badly and can freeze or crash the game. Turning this off puts a number above 200 back to 200.");
+    if (Ex.fovUnlimited) ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f), "Warning: very high numbers can crash the game.");
     if (gameFov > 0.0f) ImGui::TextDisabled("The game itself asks for %.0f degrees right now.", gameFov);
     float ar = v.m_cameraAspectRatio.load(); float arShown = ar > 0.0f ? ar : 1.7778f;
     ImGui::SetNextItemWidth(260.0f);
@@ -226,8 +277,9 @@ static void EngDrawUpscaler(t8e::Mods* m) {
     if (v.ready && !v.nvidia) ImGui::TextDisabled("This is not an NVIDIA card, so DLSS can not be used. Use FSR.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    if (ImGui::Checkbox("Show these numbers in the info overlay on the game screen##engovtie", &Ex.eov.box.on)) SaveAllSettings();
-    Tip("The same switch as 'Show the info overlay' on the Graphics > Info overlay tab. OFF by default. Choose which numbers it shows on that tab.");
+    EngInfoTie("up");
+    EngOvLookSub("engovlookup");
+    Tip("The same settings as in FPS & ENGINE > Frame rate and on the Graphics > Info overlay tab (LOOK and MOVE sections). You can also drag the overlay on the game screen.");
 }
 
 static void EngDrawLights(t8e::Mods* m) {
@@ -249,6 +301,9 @@ static void EngDrawLights(t8e::Mods* m) {
     Tip("How many fighter light controllers were found in the current fight. 0 outside a fight.");
     ImGui::Spacing();
     if (EngTick("Hide the fight HUD (bars, timer, names)##enghud", g.HideHud(), "ON: the health bars, timer and other fight HUD are made see-through. OFF: they are shown again at once.")) { g.SetHideHud(engNew); SaveAllSettings(); }
+    if (EngTick("Tone down over-bright glass (Descent into Subconscious)##engglass", g.GlassFixOn(), "ON: during fights, stage glass whose tint is brighter than the screen can show (for example the second floor of Descent into Subconscious) is toned down to the brightest value that is allowed, keeping its colour. This stops the white glow, black squares or shimmering that FSR 4 and other anti-aliasing methods can show on that glass. Only the picture is changed, on your screen only. OFF: the game's own glass is put back at once. Default OFF. It looks at the stage a little at a time, only during fights, and only while this is ON.")) { g.SetGlassFix(engNew); SaveAllSettings(); }
+    ImGui::SameLine(); if (ImGui::SmallButton("R##engglassr")) { g.SetGlassFix(false); SaveAllSettings(); } Tip("Back to the default: OFF.");
+    if (g.GlassFixOn()) ImGui::TextDisabled("%s", g.GlassFixStatus().c_str());
 }
 
 static void EngDrawFlags(t8e::Mods* m) {
@@ -345,7 +400,13 @@ static void EngDrawNetLag(t8e::Mods* m) {
         if (w == 0) ImGui::Spacing();
     }
     ImGui::TextDisabled("Right now the mod sees: %s", t8e::NetworkLag::OnlineNow() ? "an ONLINE match (the online setting is used)" : "no online match (the offline setting is used)");
-    Tip("How the mod sees the current match. An online match is recognised when an opponent is paired with your game.");
+    { const int w = t8e::NetworkLag::OnlineNow() ? 1 : 0; const bool on = n.Enabled(w); const int fr = n.Frames(w);
+      EngTimedLine(2, [on, fr]() { char b[300];
+          if (!on) std::snprintf(b, sizeof b, "Right now: this lock is off, so the game decides the input delay itself (the mod does not read that value).");
+          else if (fr <= 0) std::snprintf(b, sizeof b, "Right now: the lock is on and set to 0 frames, so the game's input delay is replaced by none: 0 ms.");
+          else std::snprintf(b, sizeof b, "Right now: the lock is on and set to %d frame%s, so the game waits about %.1f ms before it uses your buttons (1 frame = 16.7 ms).", fr, fr == 1 ? "" : "s", fr * 1000.0f / 60.0f);
+          return std::string(b); });
+      Tip((std::string("The number of frames you chose, turned into milliseconds. When the lock is off the game uses its own value, which the mod does not read.") + kEngLineNote).c_str()); }
 }
 
 static void EngDrawMatchmaking(t8e::Mods* m) {
@@ -355,6 +416,24 @@ static void EngDrawMatchmaking(t8e::Mods* m) {
     EngNote("Sometimes a connection to an opponent fails and the game then waits forever on 'tearing down the session', so it never searches again. This fix waits 8 seconds and then lets the game carry on, so the search restarts. It does nothing in normal play.");
     if (EngTick("Fix matchmaking getting stuck after a failed connection##engmm", mm.Enabled(), "ON: if matchmaking hangs after a failed connection, the mod gives the game the missing 'session ended' signal so it searches again. It changes the game's matchmaking memory, so on a different game version it could behave differently. OFF: the game is not touched.")) { mm.SetEnabled(engNew); SaveAllSettings(); }
     if (mm.Enabled()) ImGui::TextDisabled("Searches restarted by this fix since the game started: %d", mm.Fixes());
+}
+
+static void EngDrawStageResearch() {
+    if (!EngSection("STAGE RESEARCH (a test tool for the custom stages project)", "A tool to find out how the game's stage select screen works. It only reads the game, changes nothing, and is OFF every time the game starts.")) return;
+    EngNote("What it does: while it runs, it looks for game objects with 'stage' in their name and writes what it finds, and every change of their numbers, into the engine log (t8engine.log). I read that file to find out where the stage list and the highlighted stage are kept.");
+    if (!Ex.gfx.logEng) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "First tick 'Save a log file of the engine part' in the log box below, or nothing is written.");
+    const bool running = t8e::StageProbe::Running();
+    if (!running) {
+        if (ImGui::Button("Start stage research##stgr")) t8e::StageProbe::Start();
+        Tip("Starts watching. Then close this menu, open the stage select screen and move the cursor over the stages one by one, left to right, then confirm one. Come back here and press Stop. It stops by itself after 10 minutes.");
+    } else {
+        if (ImGui::Button("Stop stage research##stgr")) t8e::StageProbe::Stop();
+        Tip("Stops watching and writes the last line to the log.");
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Write one report now##stgd")) t8e::StageProbe::DumpNow();
+    Tip("Writes one full list of the stage objects, their properties and their numbers right now, without watching. Use it while the stage select screen is open.");
+    ImGui::TextDisabled("%s", t8e::StageProbe::Status().c_str());
 }
 
 static void EngDrawLog() {
@@ -391,8 +470,11 @@ static void DrawGraphicsEngineTab() {
     }
     ImGui::Separator();
     if (m) {
-        EngDrawFps(m); EngDrawInterp(m); EngDrawFov(m); EngDrawQuality(m); EngDrawUpscaler(m); EngDrawLights(m);
-        EngDrawFlags(m); EngDrawPerf(m); EngDrawCommands(m); EngDrawNetLag(m); EngDrawMatchmaking(m);
+        { t8e::Mods* mm = m;
+          EngTimedLine(3, [mm]() { char b[300]; std::snprintf(b, sizeof b, "Delay overview (approximate): a picture every %.1f ms  |  smooth motion adds %.1f ms  |  input delay lock %.1f ms", EngPictureMs(), EngSmoothMs(mm), EngInputMs(mm)); return std::string(b); });
+          Tip((std::string("The three numbers that these switches change, in milliseconds. The first is measured, the other two are worked out from your settings. Smaller is better for how fast the game answers you. 'Input delay lock' shows 0 when it is off (the game then uses its own value).") + kEngLineNote).c_str()); }
+        EngDrawFps(m); EngDrawInterp(m); EngDrawNetLag(m); EngDrawFov(m); EngDrawQuality(m); EngDrawUpscaler(m); EngDrawLights(m);   // the three that decide how fast the game feels come first
+        EngDrawFlags(m); EngDrawPerf(m); EngDrawCommands(m); EngDrawMatchmaking(m);
     } else if (!t8e::Failed()) {
         ImGui::TextDisabled("The switches appear here once the game has loaded far enough (usually a few seconds after the main menu).");
     }
@@ -400,7 +482,7 @@ static void DrawGraphicsEngineTab() {
     EngDrawLog();
     ImGui::Spacing();
     if (GfxResetButton("Reset this tab##engreset", "Every switch on this tab back to OFF / game default, and the engine log turned off. Other Graphics tabs are not touched.")) {
-        t8e::ResetToDefaults(); { const int k = Ex.enet.key; Ex.enet = EngNetCfg(); Ex.enet.key = k; } Ex.gfx.logEng = false; Ex.gfx.logEngCnt = false; Ex.gfx.logEngDir.clear(); engCmdBuf[0] = 0;
+        t8e::StageProbe::Stop(); t8e::ResetToDefaults(); { const int k = Ex.enet.key; Ex.enet = EngNetCfg(); Ex.enet.key = k; } Ex.gfx.logEng = false; Ex.gfx.logEngCnt = false; Ex.gfx.logEngDir.clear(); engCmdBuf[0] = 0;
         SaveAllSettings();
     }
 }

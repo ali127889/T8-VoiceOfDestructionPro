@@ -1,4 +1,6 @@
 #include "Engine/EngineCore.h"
+#include "Engine/mods/StageProbe.h"
+#include "Engine/mods/StageWatch.h"
 #include "Engine/EngineInfo.h"
 
 #include <atomic>
@@ -200,6 +202,8 @@ static void CreateMods(const std::shared_ptr<Mods>& m)   // game thread
     m->networkLag = std::make_shared<NetworkLag>(reinterpret_cast<void*>(g_addresses.InputLagGetter.Value));
     m->matchmaking = std::make_shared<MatchmakingRecovery>(reinterpret_cast<void*>(g_addresses.RunMatchmakingState.Value));   // hooked on first use
     m->console = std::make_shared<Console>(*m->gameThread);
+    m->stageLook = std::make_shared<StageLook>(*m->gameplay);
+    m->effects = std::make_shared<EffectControl>(*m->gameplay);   // v0.68_254: does nothing until the VISUAL EFFECTS switch is ticked
     m->interpolation = std::make_shared<Interpolation>(*m->gameThread, *m->gameplay,
                                                        reinterpret_cast<void*>(g_addresses.DoUpdateCamera.Value),
                                                        reinterpret_cast<void*>(g_addresses.SetActorLocationAndRotation.Value),
@@ -328,6 +332,7 @@ void Shutdown()
         mods->performance.reset();
         mods->flags.reset();
         mods->fps.reset();
+        mods->effects.reset();   // puts back any effect it changed
         mods->graphics.reset();
         mods->upscaling.reset();
         mods->fsr.reset();
@@ -351,12 +356,15 @@ std::string StateSummary()
     t += std::string(", field of view ") + on(m->fov->m_enabled);
     t += std::string(", upscaler ") + on(m->upscaling->Enabled()) + " (quality " + std::to_string(m->upscaling->Quality()) + (m->upscaling->UsesDlss() ? ", DLSS" : ", FSR") + ")";
     t += std::string(", hide HUD ") + on(m->graphics->HideHud());
+    t += ", " + m->graphics->GlassFixStatus();
+    t += ", effect amount " + (m->graphics->EffectsQuality() < 0 ? std::string("game default") : std::to_string(m->graphics->EffectsQuality()));
     t += std::string(", default materials ") + on(m->performance->m_defaultMaterials);
     t += std::string(", no effects ") + on(m->performance->m_disableEffects);
     t += std::string(", console ") + on(m->console->m_enabled);
     t += std::string(", input delay lock offline ") + on(m->networkLag->Enabled(0)) + " (" + std::to_string(m->networkLag->Frames(0)) + " frames), online " + on(m->networkLag->Enabled(1)) + " (" + std::to_string(m->networkLag->Frames(1)) + " frames)";
     t += std::string(", matchmaking fix ") + on(m->matchmaking->Enabled()) + " (" + std::to_string(m->matchmaking->Fixes()) + " restarts)";
     t += ", engine flags changed " + std::to_string(changedFlags);
+    t += ", " + StageProbe::Status(); if (m && m->stageLook) t += ", " + m->stageLook->Status();
     return t;
 }
 
@@ -371,6 +379,8 @@ void OnPresent()
         Diagnostics::Fps().Presents++;
         Diagnostics::LogIfDue();
     }
+    StageWatch::OnPresent();   // stage select / loaded stage (off unless the stage switch is on)
+    StageProbe::OnPresent();   // stage research (a tool, off unless started on the Engine & FPS tab)
     if (m->fps)
         m->fps->PaceFrame();
 }

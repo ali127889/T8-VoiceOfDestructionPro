@@ -10,16 +10,21 @@ static bool clAskOpen = false;
 static void ClStorageBlock();   // defined in ChatLogStore.h (needs the file chooser)
 static void ClSaveOptions(const char* idp) {
     ImGui::PushID(idp);
-    XCheck("Save text chats to the log", Ex.clOn,
+    XCheckT(204, "Save text chats to the log", Ex.clOn,
         "OFF by default. When ON, every text message you send or receive in a match or lobby is kept in the Logs tab, one chat per player, newest messages last.\n"
         "Only on your computer. Nothing is ever sent to anyone. Messages are kept in memory first and written to the player's own sml file a few seconds after the talk stops (end of the match, the warm-up), by a helper thread, so the game never waits for the disk.");
     XCheck("Ask other players not to save my messages", Ex.clNoSave,
-        "OFF by default. When ON, every message you send carries a request: 'please do not keep my text'. Other players who run this mod (this version or newer) then do not save your words in their Logs tab. Instead their log shows 'This player does not allow their messages to be saved.' for each message.\n"
-        "It starts with your next message and stops the moment you untick it. Works in matches and lobbies. It does not hide the message on screen, and it is a request: it cannot stop somebody who copies the text another way or runs a changed mod. Your own log still keeps your messages (that is your choice above).");
+        "OFF by default. Asks the other players not to keep your messages in their chat log.\n"
+        "- It is a request. Players with this mod (this version or newer) follow it by themselves: their log shows a note 'asks not to be saved' instead of your words.\n"
+        "- It only changes what THEY save. Your message still shows on their screen in the live chat box and the F2 chat.\n"
+        "- It starts with your next message and stops the moment you untick it, at any time: before loading, in a match, after the loading screen or on a rematch.\n"
+        "- Messages sent while it was ticked stay unsaved: nobody can get them back later.\n"
+        "- It cannot stop a changed mod, a screenshot or copying the text by hand.\n"
+        "- Your own log still keeps your messages (that is your choice above).");
     ImGui::BeginDisabled(!Ex.clOn);
     XCheck("Also save chats with console players (PlayStation / Xbox)", Ex.clConsole,
-        "OFF by default. Console players cannot receive or send this mod's text chat, so a chat with them only holds what YOU typed during the match, with their name and the game-controller picture.\n"
-        "Turn it ON if you want those kept anyway (for example for testing). When it is OFF, what you type during a match against a console player is not saved at all, and it is never put into the chat with yourself.\n"
+        "ON by default. Console players (PlayStation / Xbox) cannot receive or send this mod's text chat, so a chat with them only holds what YOU typed during the match, with their name and the game-controller picture. Console players have no mod, so they cannot ask not to be saved.\n"
+        "Untick it if you do not want those kept. When it is OFF, what you type during a match against a console player is not saved at all, and it is never put into the chat with yourself.\n"
         "Matches against Steam players are always kept (while 'Save text chats to the log' is ticked), whether or not they have this mod.");
     XCheck("Save what I type when nobody is connected (talking to myself)", Ex.clSelf,
         "ON by default. When you open the chat box (F2) and send a message while NOBODY is there to read it (in the menus, the warm-up, or alone in a lobby), it is kept in a chat with yourself. Good for testing.\n"
@@ -59,7 +64,7 @@ static std::string ClShownName(uint64_t id, const std::string& saved) {
     if (n.empty()) { const std::string t = std::to_string(id); n = "Player " + t.substr(t.size() > 4 ? t.size() - 4 : 0); }
     return HideName(n);
 }
-struct ClRowV { uint64_t id = 0; std::string name, shown; long long last = 0, words = 0; int msgs = 0; bool fr = false; };
+struct ClRowV { uint64_t id = 0; std::string name, shown; long long last = 0, words = 0; int msgs = 0; bool fr = false, noSave = false; };
 static std::vector<ClRowV> clRows; static unsigned clRowsVer = 0; static int clRowsSort = -1; static std::string clRowsFilter; static uint64_t clRowsAt = 0; static bool clRowsStreamer = false;
 static uint64_t clSel = 0; static char clSearch[64] = "";
 static std::vector<ClMsg> clView; static uint64_t clViewId = 0; static unsigned clViewVer = 0; static std::string clViewName;
@@ -80,7 +85,7 @@ static void ClRefreshRows(uint64_t now) {
     clRowsVer = v; clRowsSort = Ex.clSort; clRowsFilter = flt; clRowsAt = now; clRowsStreamer = Ex.streamer;
     std::vector<ClRowV> rows;
     { std::lock_guard<std::mutex> lk(clMx); rows.reserve(clMap.size());
-      for (const auto& [id, p] : clMap) { ClRowV r; r.id = id; r.name = p.name; r.last = p.last; r.words = p.words; r.msgs = static_cast<int>(p.msgs.size()); rows.push_back(std::move(r)); } }
+      for (const auto& [id, p] : clMap) { ClRowV r; r.id = id; r.name = p.name; r.last = p.last; r.words = p.words; r.msgs = static_cast<int>(p.msgs.size()); if (id > 2) { int look = 0; for (auto it = p.msgs.rbegin(); it != p.msgs.rend() && look < 30; ++it, ++look) if (!it->mine) { r.noSave = it->text == kClNoSave; break; } }   /* their latest message was kept as a note: they ask not to be saved (looks at the last few only; no scan of the whole chat) */ rows.push_back(std::move(r)); } }
     std::vector<ClRowV> keep; keep.reserve(rows.size());
     for (auto& r : rows) { r.shown = ClShownName(r.id, r.name); r.fr = r.id > 2 && IsFriend(r.id); if (!flt.empty() && ClLower(r.shown).find(flt) == std::string::npos) continue; keep.push_back(std::move(r)); }
     if (Ex.clSort == 1) std::sort(keep.begin(), keep.end(), [](const ClRowV& a, const ClRowV& b) { return ClLower(a.shown) < ClLower(b.shown); });
@@ -119,7 +124,7 @@ static void ClBuildLayout(float W, float fs) {
         const long long dk = ClDayKey(m.t); if (dk != prevDay) { L.sepH = fs * 1.7f; prevDay = dk; prevRun = -1; }
         const long long run = m.mine ? 0 : (clViewId == 1 ? 2 + static_cast<long long>(m.sid & 0x3fffffffffffffffull) : 1);   // a run = the same speaker, one after another
         if (!m.mine && prevRun != run) L.nameH = sml * 1.45f; prevRun = run;
-        clShownText[i] = m.text == kClNoSave ? std::string("This player does not allow their messages to be saved.") : ChatFilterFor(clViewId == 1 ? m.sid : clViewId, m.text, Ex.cfLogs);
+        clShownText[i] = m.text == kClNoSave ? std::string("This player asked not to have their messages saved, so this message is not kept here.") : ChatFilterFor(clViewId == 1 ? m.sid : clViewId, m.text, Ex.cfLogs);
         const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxBub - padX * 2.0f, clShownText[i].c_str());
         L.bw = (std::max)(ts.x, timeW) + padX * 2.0f; L.bh = padY * 2.0f + ts.y + sml * 1.1f; L.h = L.sepH + L.nameH + L.bh + gap; y += L.h;
         clLay[i] = L;   // (v155 / v156 forgot this line: every box had size 0 and ImGui stopped on its zero-size check)
@@ -157,7 +162,7 @@ static void ClDrawConversation(float h) {
             const ImVec2 ns = font->CalcTextSizeA(sml, FLT_MAX, 0.0f, lbl.c_str()); dl->AddText(font, sml, ImVec2(left + padX * 0.4f, y), cName, lbl.c_str());
             ImGui::SetCursorScreenPos(ImVec2(left, y)); ImGui::PushID(static_cast<int>(i * 2));
             ImGui::InvisibleButton("##nm", ImVec2((std::max)(ns.x + padX, 20.0f), sml * 1.3f));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip((clViewId > 2 || (clViewId == 1 && m.sid)) ? "Right-click: profile, friend, block, copy..." : "Your messages");
+            if (ImGui::IsItemHovered()) TipShow((clViewId > 2 || (clViewId == 1 && m.sid)) ? "Right-click: profile, friend, block, copy..." : "Your messages");
             if (ImGui::BeginPopupContextItem("##nmctx")) { ClPlayerMenu(clViewId, clViewId == 1 ? m.sid : clViewId, clViewId == 1 ? m.from : clViewName, nullptr); ImGui::EndPopup(); }
             ImGui::PopID(); y += L.nameH;
         }
@@ -242,12 +247,12 @@ static void DrawChatLogTab() {
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         if (ImGui::Selectable("##row", clSel == r.id, 0, ImVec2(0, rowH - 2.0f))) { clSel = r.id; clScrollEnd = true; }
         if (ImGui::BeginPopupContextItem("##rowctx")) { ClPlayerMenu(r.id, r.id, r.name, nullptr); ImGui::EndPopup(); }
-        if (ImGui::IsItemHovered() && !Ex.streamer && r.id > 2) ImGui::SetTooltip("Right-click: profile, friend, block, copy, delete this chat...");
-        else if (ImGui::IsItemHovered() && r.id <= 2) ImGui::SetTooltip(r.id == 2 ? "This is you: the messages you sent while nobody was connected (you talking to yourself)." : "The shared chat of the lobbies you were in: everybody's messages, each with the name of who sent it.");
+        if (ImGui::IsItemHovered() && !Ex.streamer && r.id > 2) TipShow("Right-click: profile, friend, block, copy, delete this chat...");
+        else if (ImGui::IsItemHovered() && r.id <= 2) TipShow(r.id == 2 ? "This is you: the messages you sent while nobody was connected (you talking to yourself)." : "The shared chat of the lobbies you were in: everybody's messages, each with the name of who sent it.");
         ImDrawList* dl = ImGui::GetWindowDrawList(); const float fs = ImGui::GetFontSize(); float tx = p0.x + 6.0f;
         if (r.id > 2) { const float s = fs * 1.7f; ClIcon(dl, ImVec2(p0.x + 4.0f, p0.y + (rowH - 2.0f - s) * 0.5f), s, r.id); tx = p0.x + s + 10.0f; }   // picture or game controller
         dl->AddText(ImVec2(tx, p0.y + 2.0f), ImGui::GetColorU32(ImGuiCol_Text), (r.shown + (r.fr ? "  [friend]" : "")).c_str());
-        char sub[112]; std::snprintf(sub, sizeof sub, "%s%d msg%s  -  %s", ClIsConsoleId(r.id) ? "console  -  " : "", r.msgs, r.msgs == 1 ? "" : "s", DateText(r.last).c_str());
+        char sub[176]; std::snprintf(sub, sizeof sub, "%s%d msg%s  -  %s%s", ClIsConsoleId(r.id) ? "console  -  " : "", r.msgs, r.msgs == 1 ? "" : "s", DateText(r.last).c_str(), r.noSave ? "  -  asks not to be saved" : "");
         dl->AddText(ImVec2(tx, p0.y + 2.0f + fs * 1.05f), ImGui::GetColorU32(ImGuiCol_TextDisabled), sub);
         ImGui::PopID();
     }

@@ -337,8 +337,9 @@ static void DrawGfxEffectsLog() {   // the same box (and the same setting) at th
 // ---- main switch, ready-made looks and hotkeys (above the tabs: they apply to every effect tab)
 static void DrawGfxMaster() {
     GfxCfg& g = Ex.gfx;
+    LwHeader("MAIN SWITCH, READY-MADE LOOKS & HOTKEYS");
     if (!ImGui::CollapsingHeader("MAIN SWITCH, READY-MADE LOOKS & HOTKEYS", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    if (ImGui::Checkbox("Turn effects on##gfxon", &g.on)) SaveAllSettings();
+    if (ImGui::Checkbox("Turn effects on##gfxon", &g.on)) SaveAllSettings(); LwTarget(208);
     Tip("Default OFF. When on, the look you set up in the tabs below is drawn over the game picture just before the overlay. The overlay, menus and browser windows are never filtered.\nNothing in the game is read or changed: only the finished picture on your screen is touched.\nUntested on every PC: if the picture ever looks wrong, untick this (or press the hotkey) and everything is back to normal.");
     ImGui::SameLine();
     if (!g.on) ImGui::TextDisabled("(off: nothing below changes the game yet)");

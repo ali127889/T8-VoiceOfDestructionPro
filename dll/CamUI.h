@@ -7,7 +7,7 @@ static void CamCopy(ExtrasCfg& d, const ExtrasCfg& s) {   // every camera settin
     d.camOn = s.camOn; d.camKey = s.camKey; d.camMineKey = s.camMineKey; d.camOppKey = s.camOppKey; d.camDevice = s.camDevice;
     d.camCapRes = s.camCapRes; d.camCapFps = s.camCapFps; d.camSendMax = s.camSendMax; d.camRxMax = s.camRxMax; d.camAuto = s.camAuto; d.camSendFps = s.camSendFps; d.camAskFps = s.camAskFps; d.camAutoStyle = s.camAutoStyle; d.camUpCap = s.camUpCap; d.camRxCap = s.camRxCap; d.camPvSec = s.camPvSec;
     d.camShare = s.camShare; d.camHideOpp = s.camHideOpp; d.camShowMine = s.camShowMine; d.camMirrorView = s.camMirrorView;
-    d.camShowNoMod = s.camShowNoMod; d.camHiddenWarn = s.camHiddenWarn; d.camHiddenPlaceholder = s.camHiddenPlaceholder; d.camHiddenLive = s.camHiddenLive; d.camStatusPopup = s.camStatusPopup; d.camLagPopup = s.camLagPopup; d.camLoadPrompt = s.camLoadPrompt;
+    d.camShowNoMod = s.camShowNoMod; d.camNoModWhen = s.camNoModWhen; d.camHiddenWarn = s.camHiddenWarn; d.camHiddenPlaceholder = s.camHiddenPlaceholder; d.camHiddenLive = s.camHiddenLive; d.camStatusPopup = s.camStatusPopup; d.camLagPopup = s.camLagPopup; d.camLoadPrompt = s.camLoadPrompt;
     d.camFoundPrompt = s.camFoundPrompt; d.camLiveBadge = s.camLiveBadge; d.camAspect = s.camAspect; d.camSize = s.camSize; d.camAlpha = s.camAlpha;
     d.camQualDownKey = s.camQualDownKey; d.camQualUpKey = s.camQualUpKey; d.camQualPanicKey = s.camQualPanicKey; d.camLogSummary = s.camLogSummary; d.camRemember = s.camRemember; d.camLoadSafe = s.camLoadSafe; d.camInfoOn = s.camInfoOn; d.camInfoMode = s.camInfoMode;
     d.camPreviewAuto = s.camPreviewAuto; d.camPrevMeP2 = s.camPrevMeP2; d.camPrevHideOffTab = s.camPrevHideOffTab; d.camPreviewOppAuto = s.camPreviewOppAuto; d.camOppPreviewOwn = s.camOppPreviewOwn; d.camPrevOppOwn = s.camPrevOppOwn; d.camPrevOn = s.camPrevOn; d.camPrevLive = s.camPrevLive; d.camPrevTiles = s.camPrevTiles; d.camPrevMoves = s.camPrevMoves; d.camPrevBg = s.camPrevBg; d.camPrevX = s.camPrevX; d.camPrevY = s.camPrevY; d.camPrevW = s.camPrevW; d.camPrevH = s.camPrevH;
@@ -167,8 +167,8 @@ static int CamHoverBar(int id, ImDrawList* draw, ImFont* font, ImVec2 mn, ImVec2
         draw->AddRectFilled(a, b, on ? IM_COL32(40, 120, 220, 250) : h ? IM_COL32(80, 80, 80, 252) : IM_COL32(18, 18, 18, 245), 4 * scale); draw->AddRect(a, b, IM_COL32(255, 255, 255, h ? 200 : 110), 4 * scale);
         const ImVec2 ts = font->CalcTextSizeA(fs, 1000, 0, t);
         CamDrawText(draw, font, fs, ImVec2(a.x + (b.x - a.x - ts.x) * 0.5f, a.y + (b.y - a.y - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), t);
-        if (h) { barHit = true; if (tip) ImGui::SetTooltip("%s", tip); }
-        return h && ImGui::IsMouseClicked(0);
+        if (h) { barHit = true; if (tip) TipShow("%s", tip); }
+        return h && !sideMenuOpen && ImGui::IsMouseClicked(0);
     };
     const bool onLeft = leftX >= 0.0f; const float lx = (std::max)(leftX, 4.0f);
     const ImVec2 i0 = onLeft ? ImVec2(lx + pad, ty + pad) : ImVec2(rx - bh - pad, ty + pad), i1 = onLeft ? ImVec2(lx + pad + bh, ty + pad + bh) : ImVec2(rx - pad, ty + pad + bh); bA[id] = onLeft ? ImVec2(lx, ty) : i0; bB[id] = onLeft ? ImVec2(i1.x + pad, ty + pad * 2 + bh) : ImVec2(rx, ty + pad * 2 + bh);
@@ -190,19 +190,24 @@ static int CamHoverBar(int id, ImDrawList* draw, ImFont* font, ImVec2 mn, ImVec2
     }
     return act;
 }
+// Free positions are saved as "me on the left". While I stand on the right (real or chosen side) they are mirrored on the screen only; the saved numbers never change.
+// Set once per frame by the camera drawing (and by the preview scene); everything below reads it, so no extra work is done.
+static bool camMirror = false;
+static float CamMirDrag() { return camMirror ? 0.01f : 0.0f; }   // PreviewDrag's "mirrored" switch (the camera stores the CENTRE, so no width is needed)
 // Unpinning keeps the window exactly where it is: its spot is stored as a free position (position mode 7).
 static void CamUnpinHere(int& posMode, int& xPct, int& yPct, ImVec2 mn, ImVec2 mx) {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
     posMode = 7;
     xPct = std::clamp(static_cast<int>(std::lround((mn.x + mx.x) * 0.5f / io.DisplaySize.x * 100.0f)), 0, 100);
+    if (camMirror) xPct = 100 - xPct;
     yPct = std::clamp(static_cast<int>(std::lround(mn.y / io.DisplaySize.y * 100.0f)), 0, 90);
 }
 
 // A small key row (label, key name, Assign, Clear) under a tickbox; 'id' is the same binding id as the main hotkey row at the top of the tab, so both rows are one setting.
 // An unpinned window can be dragged from ANY position mode: the first click on it turns its current spot into a free position (nothing jumps).
 static void CamFreeOnClick(bool pinned, int& posMode, int freeMode, int& xPct, int& yPct, ImVec2 mn, ImVec2 mx, bool barHit) {
-    if (pinned || barHit || (!isOpen && !(ovLiveActive && ovLiveOk)) || posMode == freeMode) return;
+    if (pinned || barHit || sideMenuOpen || (!isOpen && !(ovLiveActive && ovLiveOk)) || posMode == freeMode) return;
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantCaptureMouse || !ImGui::IsMouseClicked(0)) return;
     if (io.MousePos.x < mn.x || io.MousePos.x > mx.x || io.MousePos.y < mn.y || io.MousePos.y > mx.y) return;
@@ -332,14 +337,19 @@ static void CamLogFlush(uint64_t now) {
     { std::lock_guard lock(VoiceChat::camLogMutex); lines.swap(VoiceChat::camLogQueue); }
     if (lines.empty() && !camLogHeaderDue) return;
     std::stable_sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    std::error_code ec; const auto dir = CamLogDir(); const auto path = CamLogPath();
-    static uint64_t checkAt = 0; if (now >= checkAt) {   // folder / size check only now and then (not every second)
-    checkAt = now + 30000;
-    std::filesystem::create_directories(dir, ec);
-    if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 6u * 1024 * 1024) {   // keep the file small: the old one becomes .old
-        std::filesystem::rename(path, dir / "voice_camera_log.old.txt", ec);
-        if (ec) std::filesystem::remove(path, ec);
-    }
+    const auto dir = CamLogDir(); const auto path = CamLogPath();
+    static uint64_t checkAt = 0; static std::atomic<bool> checking{false};
+    if (now >= checkAt && !checking.exchange(true)) {   // folder / size check only now and then, on a helper thread (a slow disk or a synced folder must never stop the game's frame)
+        checkAt = now + 30000;
+        std::thread([dir, path] {
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 6u * 1024 * 1024) {   // keep the file small: the old one becomes .old
+                std::filesystem::rename(path, dir / "voice_camera_log.old.txt", ec);
+                if (ec) std::filesystem::remove(path, ec);
+            }
+            checking = false;
+        }).detach();
     }
     std::string data;
     if (camLogHeaderDue) { data += CamHeaderText(); camLogHeaderDue = false; }
@@ -441,7 +451,24 @@ static void CamNoModCheck(const char* id) {
     const bool changed = ImGui::Checkbox((std::string("Show my camera on the screen even if my opponent has no mod##") + id).c_str(), &v);
     ImGui::EndDisabled();
     if (changed) { Ex.camShowNoMod = v; ExtrasApplyRuntime(); SaveAllSettings(); }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s",
+    ImGui::SameLine();
+    {
+        static const char* const whenNames[] = {"Always on (default)", "On when an online match begins", "On when an offline or online match begins"};
+        ImGui::BeginDisabled(!Ex.camShowMine || !Ex.camShowNoMod);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 20.0f);
+        if (ImGui::BeginCombo((std::string("##camwhen") + id).c_str(), whenNames[std::clamp(Ex.camNoModWhen, 0, 2)])) {
+            for (int i = 0; i < 3; ++i) if (ImGui::Selectable(whenNames[i], i == Ex.camNoModWhen)) { Ex.camNoModWhen = i; ExtrasApplyRuntime(); SaveAllSettings(); }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("%s",
+            "When your own camera window appears (only used while the tickbox on the left is ticked and your camera is on, F3 or your own key).\n"
+            "Always on (default): the window is there as soon as your camera is on, also in menus and lobbies, so nothing has to start when a match begins. Turn the camera off with F3 or your own key. While it is up, the 'preview' of your camera is not shown a second time.\n"
+            "On when an online match begins: only in online matches (how it worked before).\n"
+            "On when an offline or online match begins: also in offline fights (training, versus).\n"
+            "The window can be dragged, resized and moved like before (CAMERA PREVIEWS AND CAMERA SETTINGS > Windows).");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) TipShow("%s",
         !Ex.camShowMine ? "Greyed out because 'Show my own camera window' (SHARING AND SAFETY) is set to Never, so you do not see your own camera at all. Change that list first."
         : "ON by default. When you press the camera key (F3), your own camera window is shown in every 1v1 match, even against players who do not have the mod or are on console. They cannot see you; this is only what YOU see.\n"
           "OFF: your window is shown only against opponents who have the Pro camera.\n"
@@ -538,7 +565,7 @@ static void CamComputeBox(float W, float H, float scale, float tile, float aspec
     case 3: x = edgeX; y = (H - h) * 0.5f; break;
     case 4: x = midX; y = H - h - margin; break;
     case 5: x = midX; y = margin; break;
-    default: x = W * xPct / 100.0f - w * 0.5f; y = H * yPct / 100.0f; break;
+    default: x = W * (camMirror ? 100 - xPct : xPct) / 100.0f - w * 0.5f; y = H * yPct / 100.0f; break;
     }
     mn = ImVec2(std::round(std::clamp(x, 0.0f, (std::max)(0.0f, W - w))), std::round(std::clamp(y, 2.0f, (std::max)(2.0f, H - h))));
     mx = ImVec2(mn.x + w, mn.y + h);
@@ -608,7 +635,7 @@ static void CamExtraBox(float W, float H, float scale, float aspect, int sizePct
     const float maxW = W * 0.45f; if (w > maxW) { h *= maxW / w; w = maxW; }
     float x, y;
     if (posMode == 0) { x = alignRight ? stackX - w : stackX; y = stackY; }
-    else { x = W * xPct / 100.0f - w * 0.5f; y = H * yPct / 100.0f; }
+    else { x = W * (camMirror ? 100 - xPct : xPct) / 100.0f - w * 0.5f; y = H * yPct / 100.0f; }
     mn = ImVec2(std::round(std::clamp(x, 0.0f, (std::max)(0.0f, W - w))), std::round(std::clamp(y, 2.0f, (std::max)(2.0f, H - h))));
     mx = ImVec2(mn.x + w, mn.y + h);
 }
@@ -647,7 +674,7 @@ static void CamDrawMineExtras(ImDrawList* draw, ImFont* font, uint64_t now, int 
             else if (a == 4) { c.posMode = 0; SaveAllSettings(); }
         }
         CamFreeOnClick(c.pin, c.posMode, 1, c.x, c.y, mn, mx, barHit);
-        if (!barHit && c.posMode == 1 && !c.pin) PreviewDrag(mn, mx, c.x, c.y, 0);
+        if (!barHit && c.posMode == 1 && !c.pin) PreviewDrag(mn, mx, c.x, c.y, 0, CamMirDrag());
         const float fs = 12.0f * scale; char label[16]; snprintf(label, sizeof label, ci == 1 ? "YOU - SECOND" : "YOU - THIRD");
         if (pm) CamDrawText(draw, font, fs, ImVec2(mn.x + 5 * scale, mx.y - fs - 4 * scale), IM_COL32(255, 255, 255, 255), label);
         stackX = mn.x; stackY = mx.y + 6.0f * scale;
@@ -678,7 +705,7 @@ static void CamDrawOppExtras(ImDrawList* draw, ImFont* font, uint64_t now, float
         else if ((a == 2 || a == 3) && rSize == 0) { c.oppSize = std::clamp(c.oppSize + (a == 3 ? 10 : -10), 40, 300); SaveAllSettings(); }
         else if (a == 4) { c.oppPosMode = 0; SaveAllSettings(); }
         CamFreeOnClick(c.oppPin, c.oppPosMode, 1, c.oppX, c.oppY, mn, mx, barHit);
-        if (!barHit && c.oppPosMode == 1 && !c.oppPin) PreviewDrag(mn, mx, c.oppX, c.oppY, 0);
+        if (!barHit && c.oppPosMode == 1 && !c.oppPin) PreviewDrag(mn, mx, c.oppX, c.oppY, 0, CamMirDrag());
         stackX = rightSide ? mx.x : mn.x; stackY = mx.y + 6.0f * scale;
     }
 }
@@ -686,14 +713,23 @@ static void CamDrawOppExtras(ImDrawList* draw, ImFont* font, uint64_t now, float
 static void DrawCameraWindows(const ImGuiIO& io, ImFont* font, uint64_t now) {
     struct LiveOk { LiveOk() { ovLiveOk = true; } ~LiveOk() { ovLiveOk = false; } } liveOk;   // drag also works with the menu closed when that option is chosen
     if (io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
-    const bool pm = now < camPreviewUntil, po = now < camPreviewOppUntil, ph = now < camHiddenPreviewUntil;   // preview of my window / of the opponent's window
+    const bool pm0 = now < camPreviewUntil, po = now < camPreviewOppUntil, ph = now < camHiddenPreviewUntil;   // preview of my window / of the opponent's window
     const bool pmx[2] = {now < camPreviewXUntil[0], now < camPreviewXUntil[1]}, pox[2] = {now < camPreviewOppXUntil[0], now < camPreviewOppXUntil[1]};   // previews of my / the opponent's second and third camera
-    const bool poAny = po || pox[0] || pox[1], preview = pm || po || ph || pmx[0] || pmx[1] || pox[0] || pox[1];
     const bool master = VoiceChat::camMaster.load();
+    // "Show my camera even if my opponent has no mod": when it is "always" (or the offline fight has started) my window needs no match; then the preview of my window is not drawn a second time
+    bool earlyLive = false;
+    if (master && Ex.camShowMine && Ex.camShowNoMod && VoiceChat::camMyOn.load()) {
+        if (Ex.camNoModWhen == 0) earlyLive = true;
+        else if (Ex.camNoModWhen == 2) { t8e::Mods* em = t8e::GetMods(); earlyLive = em && em->gameplay->PlayersValidCached(); }
+    }
+    const bool pm = pm0 && !earlyLive;
+    const bool poAny = po || pox[0] || pox[1], preview = pm || po || ph || pmx[0] || pmx[1] || pox[0] || pox[1];
     if (!preview && !master) return;   // cameras off: nothing to do (and nothing locked) every frame
-    const int localSlot = preview ? (Ex.camPrevMeP2 ? 1 : 0) : VoiceChat::localScreenSide.load();
+    const int sideNow = SideFor(kSideCam);   // Auto: my real side; a chosen side (header, VOICE tab, Camera tab, the icon on the window) always wins
+    const int localSlot = preview ? SideFor(kSideCam, Ex.camPrevMeP2 ? 1 : 0) : (sideNow < 0 && earlyLive ? 0 : sideNow);
     if (localSlot < 0) return;
-    if (!preview && !CamInMatch(now)) return;
+    camMirror = localSlot == 1;   // free positions are mirrored while I am on the right
+    if (!preview && !CamInMatch(now) && !earlyLive) return;
     if (!font) font = ImGui::GetFont();
     const int remote = poAny ? -1 : CamRemote(now);
     const float scale = std::clamp(io.DisplaySize.y / 1080.0f, .75f, 1.5f);
@@ -745,7 +781,8 @@ static void DrawCameraWindows(const ImGuiIO& io, ImFont* font, uint64_t now) {
             else if (a == 4) { Ex.camPosMode = 1; Ex.camMineX = 12; Ex.camMineY = 45; SaveAllSettings(); }
         }
         CamFreeOnClick(Ex.camPinMine, Ex.camPosMode, 7, Ex.camMineX, Ex.camMineY, mMn, mMx, barHitM);
-        if (!barHitM && ((pm && Ex.camPosMode >= 6) || (Ex.camPosMode == 7 && !Ex.camPinMine))) PreviewDrag(mMn, mMx, Ex.camMineX, Ex.camMineY, 0);   // preview: free positions drag; real screen: only when unpinned
+        if (!barHitM && ((pm && Ex.camPosMode >= 6) || (Ex.camPosMode == 7 && !Ex.camPinMine))) PreviewDrag(mMn, mMx, Ex.camMineX, Ex.camMineY, 0, CamMirDrag());   // preview: free positions drag; real screen: only when unpinned
+        SideHoverIcon(kSideCam, "cam_me", mMn, mMx, 1);   // menu open + mouse near: a small side icon above the window
         const float fs = 12.0f * scale;
         if (pm) CamDrawText(draw, font, fs, ImVec2(mMn.x + 5 * scale, mMx.y - fs - 4 * scale), IM_COL32(255, 255, 255, 255), "YOU");
         const int lag = VoiceChat::camLagState.load();
@@ -810,7 +847,7 @@ static void DrawCameraWindows(const ImGuiIO& io, ImFont* font, uint64_t now) {
             else if (a == 4) { Ex.camOppPosMode = 1; Ex.camOppX = 88; Ex.camOppY = 45; SaveAllSettings(); }
         }
         CamFreeOnClick(Ex.camPinOpp, Ex.camOppPosMode, 7, Ex.camOppX, Ex.camOppY, oMn, oMx, barHitP);
-        if (!barHitP && Ex.camOppPosMode >= 6) PreviewDrag(oMn, oMx, Ex.camOppX, Ex.camOppY, 0);
+        if (!barHitP && Ex.camOppPosMode >= 6) PreviewDrag(oMn, oMx, Ex.camOppX, Ex.camOppY, 0, CamMirDrag());
         const float fs = 12.0f * scale;
         CamDrawText(draw, font, fs, ImVec2(oMn.x + 5 * scale, oMx.y - fs - 4 * scale), IM_COL32(255, 255, 255, 255), "OPPONENT (sample)");
         CamDrawInfo(draw, font, oMn, scale, true, -1);
@@ -850,7 +887,8 @@ static void DrawCameraWindows(const ImGuiIO& io, ImFont* font, uint64_t now) {
         else if (a == 4) { Ex.camOppPosMode = 1; Ex.camOppX = 88; Ex.camOppY = 45; SaveAllSettings(); }
     }
     CamFreeOnClick(Ex.camPinOpp, Ex.camOppPosMode, 7, Ex.camOppX, Ex.camOppY, oMn, oMx, barHitO);
-    if (!barHitO && Ex.camOppPosMode == 7 && !Ex.camPinOpp) PreviewDrag(oMn, oMx, Ex.camOppX, Ex.camOppY, 0);   // free position on the real game screen (menu open), only when unpinned
+    if (!barHitO && Ex.camOppPosMode == 7 && !Ex.camPinOpp) PreviewDrag(oMn, oMx, Ex.camOppX, Ex.camOppY, 0, CamMirDrag());   // free position on the real game screen (menu open), only when unpinned
+    SideHoverIcon(kSideCam, "cam_opp", oMn, oMx, 1);
     CamDrawInfo(draw, font, oMn, scale, false, remote);
     CamDrawOppExtras(draw, font, now, scale, oMn, oMx, watching && theirMaster && theirSharing && theirOn);   // their cameras 2 and 3, under their camera 1
 }
@@ -1871,7 +1909,7 @@ static void DrawCameraTab() {
         }
         ImGui::Spacing();
         CamGroupReset("rshare", "Sharing on, own window in every match, opponent camera shown, all protections off, blurred starts off, loading-screen messages on. The block list is NOT changed.", [&] {
-            Ex.camShare = def.camShare; Ex.camHideOpp = def.camHideOpp; Ex.camShowMine = def.camShowMine; Ex.camHiddenWarn = def.camHiddenWarn; Ex.camHiddenPlaceholder = def.camHiddenPlaceholder; Ex.camHiddenLive = def.camHiddenLive; Ex.camShowNoMod = def.camShowNoMod; Ex.camOppStartBlur = def.camOppStartBlur; Ex.camOppStartLevel = def.camOppStartLevel; Ex.camOppStartSecs = def.camOppStartSecs; VoiceChat::camWatch = true;
+            Ex.camShare = def.camShare; Ex.camHideOpp = def.camHideOpp; Ex.camShowMine = def.camShowMine; Ex.camNoModWhen = def.camNoModWhen; Ex.camHiddenWarn = def.camHiddenWarn; Ex.camHiddenPlaceholder = def.camHiddenPlaceholder; Ex.camHiddenLive = def.camHiddenLive; Ex.camShowNoMod = def.camShowNoMod; Ex.camOppStartBlur = def.camOppStartBlur; Ex.camOppStartLevel = def.camOppStartLevel; Ex.camOppStartSecs = def.camOppStartSecs; VoiceChat::camWatch = true;
             Ex.camLockBlur = def.camLockBlur; Ex.camLimitBlur = def.camLimitBlur; Ex.camBlurMin = def.camBlurMin; Ex.camBlurMax = def.camBlurMax;
             Ex.camLockAlpha = def.camLockAlpha; Ex.camLimitAlpha = def.camLimitAlpha; Ex.camAlphaMin = def.camAlphaMin; Ex.camAlphaMax = def.camAlphaMax;
             Ex.camLockResize = def.camLockResize; Ex.camLimitResize = def.camLimitResize; Ex.camLimitPct = def.camLimitPct; Ex.camBlurStart = def.camBlurStart; Ex.camBlurAnnounce = def.camBlurAnnounce; Ex.camBlurSecs = def.camBlurSecs;
