@@ -1,6 +1,6 @@
 # T8-VoiceOfDestruction Pro
 
-A plug-in (`.asi`) for **Tekken 8 on PC**. It adds an overlay on top of the game (press **F1**): Steam voice chat, camera sharing, frame data, match history, tournament tools, movesets, graphics and frame-rate switches, and a research lab. It does not change your game files. Everything new is **OFF** until you switch it on.
+A plug-in (`.asi`) for **Tekken 8 on PC**. It adds an overlay on top of the game (press **F1**): Steam voice chat, camera sharing, frame data, match history, tournament tools, movesets, and graphics and frame-rate switches. It does not change your game files. Everything new is **OFF** until you switch it on.
 
 > Unofficial fan project. Not affiliated with or endorsed by Bandai Namco. Use it at your own risk.
 
@@ -27,7 +27,7 @@ Go to the **[latest release](https://github.com/ali127889/T8-VoiceOfDestructionP
 
 For example: **`T8-FrameOfDestructionPro-RESTRICTED_FD-v0.69_291.zip`**
 
-This is the build to use if you play online. **Frame data only works in an online match when your opponent has frame data on too**: the original T8-FrameOfDestruction mod, or this mod with its frame data switched on. If your opponent has neither, the frame data stays off for you in that match, and a short message on the loading screen tells you. **Offline, frame data works fully, with no limits.** These rules are built into this zip and no setting, settings file or console command can switch them off. Voice chat, camera, tournament tools and the other chapters work online as normal. The research lab works offline only.
+This is the build to use if you play online. **Frame data only works in an online match when your opponent has frame data on too**: the original T8-FrameOfDestruction mod, or this mod with its frame data switched on. If your opponent has neither, the frame data stays off for you in that match, and a short message on the loading screen tells you. **Offline, frame data works fully, with no limits.** These rules are built into this zip and no setting, settings file or console command can switch them off. Voice chat, camera, tournament tools and the other chapters work online as normal.
 
 ---
 
@@ -43,7 +43,7 @@ This is the build to use if you play online. **Frame data only works in an onlin
 
 **Updating:** close the game and copy the new files over the old ones (overwrite). Your settings are kept in your settings folder, not in the zip, so they stay.
 
-**Manual:** every package comes with a PDF manual with every chapter explained. The docs panel at the top of RESEARCH LAB and of UPDATES & DIAGNOSTICS > Diagnostics opens it.
+**Manual:** every package comes with a PDF manual with every chapter explained. The docs panel at the top of UPDATES & DIAGNOSTICS > Diagnostics opens it.
 
 If nothing appears in the game, check that the Visual C++ package is installed and that `dinput8.dll` sits next to the game `.exe`.
 
@@ -56,7 +56,7 @@ Each item is a chapter in the list on the left of the overlay. Some chapters nee
 - **Voice chat.** Steam voice chat in matches, the Fight Lounge and Player Match custom rooms, with several speakers at once. Volume and mute per player, microphone choice and gain, push-to-talk, noise reduction and filters, effects, and a participant list with Steam pictures and ping. Speaking and microphone indicators above players and at the fighter positions in a match.
 - **Text chat.** In-game text chat between players who have the mod.
 - **Camera sharing.** A small live camera picture between players who have the mod. The picture size, frame rate and upload limit can be changed.
-- **Frame data (TRAINING).** Frame advantage on hit and block as floating numbers, hit rings, the throw-break timeline, and big numbers in the middle of the screen. Not in the no_frames package. Online it follows the rule above.
+- **Frame data (TRAINING).** Frame advantage on hit and block as floating numbers, hit rings, the throw-break timeline, and big numbers in the middle of the screen. Not in the STANDARD package. Online it follows the rule above.
 - **Matches and history.** Records your matches (who, when, result, notes), opponent labels, a searchable list you can export.
 - **Tournament tools.** Score and round tiles, point keys, and a sets log with your picture and the opponent's picture for each set.
 - **Movesets.** A moveset selector: pick a moveset for player 1 or player 2, presets, recording, and an optional small label that shows what each side is using. Playing movesets online is experimental and needs this mod on both sides.
@@ -102,4 +102,4 @@ The licence texts and a full list of credits (`credits.txt`) are in the `LICENSE
 
 ---
 
-To support this project: https://paypal.me/ali1278
+To support this project: https://ko-fi.com/ali1278

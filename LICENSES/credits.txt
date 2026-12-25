@@ -16,4 +16,4 @@ TekkenBot
 Universal-Dear-ImGui-Hook
     https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook
 
-To support this project: https://paypal.me/ali1278
+To support this project: https://ko-fi.com/ali1278

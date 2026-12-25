@@ -163,7 +163,7 @@ static const char* const kDocUpdate[] = {
     "  Every build here is built from source and is UNTESTED on Windows until it has been built and tried.",
     "",
     "",
-    "v0.69_291 - The credits (README, LICENSES\\credits.txt, HOW-TO-INSTALL, the moveset engine's CREDITS.txt) are a plain list of names and links. No code changes. UNTESTED on Windows.",
+    "v0.69_291 - The credits (README, LICENSES\\credits.txt, HOW-TO-INSTALL, the moveset engine's CREDITS.txt) are a plain list of names and links. The support link is now https://ko-fi.com/ali1278. The README no longer mentions the research lab. No code changes. UNTESTED on Windows.",
     "v0.69_290 - The description of the FULL_FD package (README, HOW-TO-INSTALL, manual) now ends with 'Please use this option responsibly.' The README no longer lists the research lab. No code changes. UNTESTED on Windows.",
     "v0.69_289 - New LICENSES\\credits.txt (thank-you list with links; the MIT and GPL texts stay unchanged next to it). The support line is only in the README, the LICENSES README, credits.txt and the manuals. No code changes. UNTESTED on Windows.",
     "v0.69_288 - Package names: T8-FrameOfDestructionPro-FULL_FD-<tag>.zip, T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip, T8-VoiceOfDestructionPro-STANDARD-<tag>.zip and the SOURCE zip (FD = frame data). No code changes. UNTESTED on Windows.",

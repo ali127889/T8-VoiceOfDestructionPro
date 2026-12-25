@@ -368,7 +368,7 @@ The messages you can write yourself:
 
 **Build 238.** FRAME DATA LOOK > Effects is one set for both players again, with more number effects (Bounce, Flicker, Zoom up, Shrink away, Heartbeat, Zigzag) and ring effects (Triple ring, Glow, Orbiting dots, Flash). A stage the mod cannot link is named from the game's own stage pictures; the name shows in the prompt and the editor, and a name that is part of a known stage name links to it.
 
-**Build 291.** The credits (README, credits.txt, HOW-TO-INSTALL, the moveset engine's CREDITS.txt) are now a plain list of names and links, without the words about permission.
+**Build 291.** The credits (README, credits.txt, HOW-TO-INSTALL, the moveset engine's CREDITS.txt) are now a plain list of names and links, without the words about permission. The support link is now https://ko-fi.com/ali1278. The README no longer mentions the research lab, and its frame data line says STANDARD instead of the old package name.
 
 **Build 290.** The FULL package's description (README, HOW-TO-INSTALL, this table) now says: online, frame data is used only when the opponent uses it too, as in RESTRICTED_FD; you can untick that after reading a warning window; please use this option responsibly. The README no longer lists the research lab (the chapter itself is unchanged).
 
@@ -376,7 +376,7 @@ The messages you can write yourself:
 
 **Build 288.** Package names: `T8-FrameOfDestructionPro-FULL_FD-<tag>.zip`, `T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip` (online, frame data only works when the opponent has it too), `T8-VoiceOfDestructionPro-STANDARD-<tag>.zip` (no frame data) and `T8-Frame_and_VoiceOfDestructionPro-SOURCE-<tag>.zip`. FD means frame data. The tag follows after a hyphen.
 
-**Build 287.** Package names are now `T8-FrameOfDestructionPro-FULL_FD-<tag>.zip`, `T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip` (the package that was called RESTRICTED: online, frame data only works when the opponent has it too), `T8-VoiceOfDestructionPro-STANDARD-<tag>.zip` and the SOURCE zip. The words 'frame data' and 'Build' are no longer in the zip names. A support line (PayPal) is at the bottom of the README, the manuals, HOW-TO-INSTALL and the credits file.
+**Build 287.** Package names are now `T8-FrameOfDestructionPro-FULL_FD-<tag>.zip`, `T8-FrameOfDestructionPro-RESTRICTED_FD-<tag>.zip` (the package that was called RESTRICTED: online, frame data only works when the opponent has it too), `T8-VoiceOfDestructionPro-STANDARD-<tag>.zip` and the SOURCE zip. The words 'frame data' and 'Build' are no longer in the zip names. A support line is at the bottom of the README, the manuals and the credits file.
 
 **Build 286.** TOURNAMENT TOOLS > Overlays: with 'Show the SCOREBOARD during fights' set to 'Only in a fight, warm-up, practice or match' (or 'Only in a real match'), the scoreboard, timer and notes boxes are now gone as soon as the game is in the main menu. Before, leaving an offline fight straight to the main menu could leave them on screen, because the fight was still counted as running.
 
@@ -466,4 +466,4 @@ The messages you can write yourself:
 
 ---
 
-To support this project: https://paypal.me/ali1278
+To support this project: https://ko-fi.com/ali1278

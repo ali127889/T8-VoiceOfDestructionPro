@@ -13,4 +13,4 @@ GPL-3.0.txt
 
 The same credits are also at the bottom of HOW-TO-INSTALL.txt.
 
-To support this project: https://paypal.me/ali1278
+To support this project: https://ko-fi.com/ali1278
