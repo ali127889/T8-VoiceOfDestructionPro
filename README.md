@@ -56,13 +56,16 @@ Each item is a chapter in the list on the left of the overlay. Some chapters nee
 - **Voice chat.** Steam voice chat in matches, the Fight Lounge and Player Match custom rooms, with several speakers at once. Volume and mute per player, microphone choice and gain, push-to-talk, noise reduction and filters, effects, and a participant list with Steam pictures and ping. Speaking and microphone indicators above players and at the fighter positions in a match.
 - **Text chat.** In-game text chat between players who have the mod.
 - **Camera sharing.** A small live camera picture between players who have the mod. The picture size, frame rate and upload limit can be changed.
-- **Frame data (TRAINING).** Frame advantage on hit and block as floating numbers, hit rings, the throw-break timeline, and big numbers in the middle of the screen. Not in the STANDARD package. Online it follows the rule above.
-- **Matches and history.** Records your matches (who, when, result, notes), opponent labels, a searchable list you can export.
-- **Tournament tools.** Score and round tiles, point keys, and a sets log with your picture and the opponent's picture for each set.
+- **Frame data (TRAINING).** Frame advantage on hit and block as floating numbers, hit rings, the throw-break timeline, and big numbers in the middle of the screen. Only in the RESTRICTED_FD and FULL_FD packages. Online it follows the rule above.
+- **Match logs and history.** Records your matches (who, when, result, notes), opponent labels, a searchable list you can export.
+- **Tournament overlays.** Score and round tiles, point keys, and a sets log with your picture and the opponent's picture for each set.
 - **Movesets.** A moveset selector: pick a moveset for player 1 or player 2, presets, recording, and an optional small label that shows what each side is using. Playing movesets online is experimental and needs this mod on both sides.
-- **Graphics.** Look changes for the picture: effects, presets, screenshots.
+- **Graphics editor.** Look changes for the picture: effects, presets, screenshots.
+- **Hit and visual effects.** Change the hit effects and the visual effects in a fight.
+- **HUD elements.** Hide parts of the game's HUD: life bars, timer, heat, rage, round lights, names, ranks, character icons, wins, the button hints at the bottom and the matchmaking banners. Each part has its own switch, and there are presets.
+- **Stage editor.** Change how a stage looks: lights, effects and its settings.
 - **Windows.** Browser and other windows shown inside the overlay.
-- **FPS and engine.** Frame-rate unlock and limit, smooth motion, camera and field of view, quality and upscaler, lights, show flags, input delay and the matchmaking fix. Everything is off until you tick it, and "when the game starts" decides what comes back after a restart.
+- **FPS, DLSS, FOV and engine.** Frame-rate unlock and limit, smooth motion, camera and field of view (FOV), DLSS and other upscalers, quality, lights, show flags, input delay and the matchmaking fix. Everything is off until you tick it, and "when the game starts" decides what comes back after a restart.
 - **Master save.** Save your whole setup under a name, switch setups in one click, import setups from friends.
 - **Updates and diagnostics.** An update check against this page, a check of every chapter after a game update, log switches (all off by default), and a diagnostics zip you can send when something is wrong.
 
